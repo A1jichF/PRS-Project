@@ -459,6 +459,8 @@ s += [Spacer(1, 6), table([
     ['erozija ms/korak (Microarchitecture run)', '2,132', '1,910', '−10,4 %'],
     ['ciklusa (clockticks)', '59,4·10<super>9</super>', '55,7·10<super>9</super>', '−6,3 %'],
     ['instrukcija', '174,7·10<super>9</super>', '170,4·10<super>9</super>', '−2,4 %'],
+    ['trajanje runa (Elapsed Time)', '13,56 s', '12,56 s', '−7,4 %'],
+    ['iskorištenost jezgara', '9,3 %', '9,2 %', 'očekivano isto'],
     ['Core Bound', '24,4 %', '20,6 %', ''],
     ['FP Divider (udio ciklusa)', '54,5 %', '49,6 %', ''],
     ['Bad Speculation', '22,1 %', '22,5 %', 'grana erozija/depozicija ostaje'],
@@ -469,6 +471,14 @@ s += [Spacer(1, 4), P(
     'Vremena su iz tajmera samog programa; pod VTune-om je program sporiji nego u T<sub>seq</sub>. VTune udjeli po '
     'funkcijama se između dva različita builda ne mogu direktno porediti (npr. transport +50 % u Hotspots, a '
     'tajmer programa pokazuje −5 %), pa su mjerodavni tajmeri faza i ukupni brojači.', small)]
+
+s += [KeepTogether([
+    img('shot_vtune_util_fazaA.jpg', PAGE_W * 0.80),
+    P('<b>Slika 6.</b> VTune poslije faze A (Microarchitecture Exploration, 512²): Effective Physical Core '
+      'Utilization 9,2 % (0,917 od 10); prije 9,3 %, frekvencija 4,75 GHz u oba runa. Broj se ne mijenja, kao što je '
+      'očekivano: sekvencijalna optimizacija ubrzava jedno jezgro (run 7,4 % kraći), a više jezgara uključuje tek '
+      'OpenMP.', caption),
+])]
 
 s += [P('T<sub>seq</sub> poslije faze A', h2), table([
     ['N', 'ukupno ms/korak', 'erozija ms/korak', 'fluks + voda + transport (kod nepromijenjen)'],

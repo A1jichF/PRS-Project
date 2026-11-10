@@ -190,11 +190,17 @@ Mjereno 10. 11. 2026. (punjač, *Best performance*, CPU 0), scenarij isti kao T_
 | ciklusa (clockticks) | 59,4 · 10⁹ | 55,7 · 10⁹ (**−6,3 %**) |
 | instrukcija | 174,7 · 10⁹ | 170,4 · 10⁹ (−2,4 %) |
 | CPI | 0,340 | 0,327 |
+| trajanje runa (Elapsed Time) | 13,56 s | 12,56 s (−7,4 %) |
+| iskorištenost jezgara | 9,3 % | 9,2 % (očekivano isto) |
 | Retiring | 46,2 % | 48,9 % |
 | Bad Speculation | 22,1 % | 22,5 % |
 | Core Bound | 24,4 % | **20,6 %** |
 | FP Divider | 54,5 % ciklusa | **49,6 %** ciklusa |
 | `erodeDeposit`: ciklusa / Core Bound | 21,7 · 10⁹ / 30,3 % | 18,0 · 10⁹ (**−17 %**) / 18,1 % |
+
+**Iskorištenost jezgara poslije faze A: 9,2 % (0,917 od 10)**, prije 9,3 % (0,926 od 10); prosječna frekvencija 4,75 GHz u oba runa, pa je poređenje pošteno. Broj se ne mijenja, kao što je i očekivano: sekvencijalna optimizacija ubrzava rad jednog jezgra (run traje 13,56 → 12,56 s, −7,4 %), ali ne uključuje više jezgara. To radi tek OpenMP.
+
+![VTune poslije faze A: Effective Physical Core Utilization](img/vtune_iskoristenost_jezgara_fazaA.png)
 
 **T_seq** ([bench/results/seq_v3.csv](../bench/results/seq_v3.csv), medijan 5 ponavljanja) prema `seq_v2.csv`:
 
