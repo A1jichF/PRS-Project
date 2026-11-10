@@ -134,7 +134,7 @@ Isti uslovi kao prvo mjerenje (CPU 0, punjač, *Best performance*, scenarij `lay
 ## 8. Zaključci
 
 1. **Usko grlo br. 1: dijeljenje.** Na 512² je jedinica za dijeljenje zauzeta u 52 % ciklusa; u `erodeDeposit` je 88 % Core Bound vremena dijeljenje. Dijeljenje traje desetak puta duže od množenja, a imamo 5 dijeljenja i 2 korijena po ćeliji po koraku. Dio dijeljenja (`invX`) daje uvijek isti rezultat.
-2. **Usko grlo br. 2: pogrešno predviđanje grananja** (16 % slotova, u `erodeDeposit` 29 %). Uzroci: odluka erozija/depozicija i grana za stijenu zavise od podataka; `std::sqrt` ima skrivenu granu za prijavu greške (`errno`), 80 % Bad Speculation.
+2. **Usko grlo br. 2: pogrešno predviđanje grananja** (16 % slotova, u `erodeDeposit` 29 %). Uzrok je odluka erozija/depozicija, koja zavisi od podataka. (`std::sqrt` je pokazivao 80 % Bad Speculation; poglavlje 10.1 pokazuje da je to većinom kazna te iste grane, pripisana linijama prije nje.)
 3. **SIMD se ne koristi** (0,2 % vektorskih operacija), iako jezgro može 8 float operacija odjednom (AVX2). Grananja u petljama i `errno` kod `sqrt` sprečavaju automatsku vektorizaciju.
 4. **Memorija nije problem na 512², ali na 2048² jedno jezgro troši 56 % propusnosti RAM-a**, što će ograničiti OpenMP skaliranje na velikim mrežama.
 5. **Iskorištenost jezgara od 9 % je očekivana** za sekvencijalni kod i rješava se tek paralelizacijom.
@@ -143,7 +143,7 @@ Isti uslovi kao prvo mjerenje (CPU 0, punjač, *Best performance*, scenarij `lay
 
 | Faza | Šta | Rješava | Procjena |
 |---|---|---|---|
-| **A** (urađeno, poglavlje 10) | `-fno-math-errno`; dijeljenja koja su uvijek ista izvan petlje; erozija/depozicija bez `if` | zaključci 1, 2, priprema za 3 | procjena 10–20 %; izmjereno 2–5 % ukupno (erozija 9–13 %); izbor bez `if` odbačen |
+| **A** (urađeno, poglavlje 10) | `-fno-math-errno`; dijeljenja koja su uvijek ista izvan petlje; erozija/depozicija bez `if` | zaključci 1, 2, priprema za 3 | procjena 10–20 %; izmjereno 4–7 % ukupno (erozija 9–13 %); izbor bez `if` odbačen |
 | B | SIMD (AVX2) | zaključak 3; dijeljenje i korijen 8 odjednom | najveći dobitak na jednom jezgru |
 | C | OpenMP | zaključak 5 (9 % → cilj ~80 %); paziti na P/E jezgra i memoriju na 2048² | |
 | D | spajanje kernela | zaključak 4 | samo ako OpenMP pokaže da 2048² koči memorija |
@@ -172,6 +172,46 @@ Ukupni efekat zadržanih izmjena (A/B, stari prema novom buildu):
 Dobitak je manji od procjene (10–20 %): od tri predložene izmjene samo dvije pomažu u skalarnom kodu. Ostala uska grla (dijeljenja koja zavise od podataka, korijeni, grananje) su svojstvo algoritma; na jednom jezgru ih smanjuje tek SIMD (faza B), gdje se dijeljenje, korijen i izbor bez skoka rade za 8 ćelija odjednom.
 
 **Pouka za izvještaj:** profil pokazuje gdje je problem, ali ne i koja popravka pomaže. Dvije od četiri izmjene koje profil opravdava su u mjerenju bile sporije ili nekonzistentne.
+
+### 10.1 Mjerenje poslije faze A
+
+Mjereno 10. 11. 2026. (punjač, *Best performance*, CPU 0), scenarij isti kao T_seq (sloj vode 1 m + kiša 0,02). „Prije" je kod sa commita `f384d23`, sačuvan u `build-vtune-before`; „poslije" je `53847c5`. (U `info.txt` „prije" runova piše commit `53847c5`, jer skripta bilježi trenutni commit repozitorija; relevantan je red `build`.)
+
+**VTune runovi jedan za drugim (512², ista sesija).** Vremena su iz tajmera samog programa; pod VTune-om je program sporiji nego u T_seq.
+
+| | Hotspots prije | Hotspots poslije | Microarchitecture prije | Microarchitecture poslije |
+|---|---|---|---|---|
+| ukupno ms/korak | 4,183 | 3,940 (**−5,8 %**) | 4,471 | 4,143 (**−7,3 %**) |
+| erozija ms/korak | 2,032 | 1,855 (−8,7 %) | 2,132 | 1,910 (−10,4 %) |
+| fluks / voda / transport | 0,770 / 0,600 / 0,724 | 0,753 / 0,598 / 0,686 | 0,837 / 0,650 / 0,788 | 0,815 / 0,629 / 0,726 |
+
+| Microarchitecture Exploration, 512² | prije | poslije |
+|---|---|---|
+| ciklusa (clockticks) | 59,4 · 10⁹ | 55,7 · 10⁹ (**−6,3 %**) |
+| instrukcija | 174,7 · 10⁹ | 170,4 · 10⁹ (−2,4 %) |
+| CPI | 0,340 | 0,327 |
+| Retiring | 46,2 % | 48,9 % |
+| Bad Speculation | 22,1 % | 22,5 % |
+| Core Bound | 24,4 % | **20,6 %** |
+| FP Divider | 54,5 % ciklusa | **49,6 %** ciklusa |
+| `erodeDeposit`: ciklusa / Core Bound | 21,7 · 10⁹ / 30,3 % | 18,0 · 10⁹ (**−17 %**) / 18,1 % |
+
+**T_seq** ([bench/results/seq_v3.csv](../bench/results/seq_v3.csv), medijan 5 ponavljanja) prema `seq_v2.csv`:
+
+| N | ukupno ms/korak | erozija ms/korak | fluks + voda + transport (kod nepromijenjen) | rasipanje |
+|---|---|---|---|---|
+| 256² | 0,953 → 0,896 (**−6,0 %**) | 0,451 → 0,401 (−10,9 %) | 0,494 → 0,485 | 3,2 % |
+| 512² | 3,435 → 3,395 (−1,2 %) | 1,425 → 1,299 (−8,8 %) | 1,963 → 2,061 | 5,7 % |
+| 1024² | 12,59 → 12,65 (+0,5 %) | 3,52 → 3,05 (−13,4 %) | 8,65 → 9,16 | 12,9 % |
+| 2048² | 53,54 → 53,62 (+0,1 %) | 13,74 → 12,01 (−12,6 %) | 32,34 → 33,83 | 4,1 % |
+
+Erozija je dosljedno 9–13 % brža na svim veličinama, kao u A/B poređenju. Na 1024² i 2048² se ukupni dobitak ne vidi, jer su faze čiji se kod nije mijenjao (fluks, voda, transport) u ovoj sesiji bile 2–8 % sporije nego u sesiji `seq_v2`. Njihov strojni kod je identičan prije i poslije (provjereno disasemblerom), pa je to varijacija između dvije sesije mjerenja (stanje laptopa, temperatura), a ne posljedica izmjene. Poređenja u istoj sesiji (A/B i VTune runovi jedan za drugim) pokazuju **ukupno 4–7 % brže**.
+
+**Zaključak faze A:** sekvencijalna verzija je 4–7 % brža (erozija 9–13 %), uz bit-identične rezultate. Dobitak dolazi skoro u cijelosti od manje dijeljenja u eroziji (Core Bound erozije 30 % → 18 %, FP Divider 54,5 % → 49,6 %). Bad Speculation je ostao 22 %: glavni izvor je grana erozija/depozicija, a njeno uklanjanje je u skalarnom kodu bilo sporije (tabela iznad), pa ostaje za SIMD.
+
+**Ispravka ranijeg tumačenja.** U poglavljima 4–5 je `std::sqrt` imao 80 % Bad Speculation, što je pripisano grani za `errno`. Poslije `-fno-math-errno` te grane nema (`sqrtss` bez poziva), a VTune i dalje pokazuje 62 % Bad Speculation na linijama sa `sqrt`. Dakle većina toga je bila **pogrešno pripisana**: kazna za pogrešno predviđenu granu erozija/depozicija pada na instrukcije neposredno prije nje, a to su korijeni. Udio vremena po funkcijama između dva različita builda VTune takođe ne prikazuje pouzdano (npr. `transportSedimentFlux` +50 % u Hotspots, a tajmer programa pokazuje −5 %), pa su za poređenje prije/poslije mjerodavna vremena faza iz programa i ukupni brojači (ciklusi, instrukcije).
+
+**Novi baseline za speedupove: [bench/results/seq_v3.csv](../bench/results/seq_v3.csv).** Za konačne brojke u izvještaju T_seq treba izmjeriti još jednom, u istoj sesiji kao paralelne verzije.
 
 ## 11. Napomene
 

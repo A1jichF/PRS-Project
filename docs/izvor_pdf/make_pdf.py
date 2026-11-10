@@ -137,10 +137,10 @@ s += bullets([
     '<b>Prve dvije su gotove.</b> Simulacija je sada <font name="Consolas">prs_erosion.dll</font> s C '
     'interfejsom, a u jezgru enginea nije izmijenjen nijedan fajl. Teren ima sloj stijene ispod tla: voda '
     'odnosi samo tlo, a korito od gole stijene se ne mijenja dok rijeka teče kroz njega.',
-    '<b>Treća (VTune): profil je urađen, optimizacija slijedi.</b> Sekvencijalna verzija je izmjerena u VTune-u '
-    '(7 analiza) i ponovo je izmjeren T<sub>seq</sub>. Glavna uska grla su dijeljenje (52 % ciklusa), pogrešno '
-    'predviđena grananja (16 %) i potpuno odsustvo SIMD-a. Iskorištenost jezgara od 9 % je očekivana za kod s '
-    'jednom niti (poglavlje 7).',
+    '<b>Treća (VTune): profil i prve optimizacije su urađeni.</b> VTune je pokazao da su glavna uska grla '
+    'dijeljenje (52 % ciklusa), pogrešno predviđena grananja (16–22 %) i potpuno odsustvo SIMD-a. Sekvencijalne '
+    'optimizacije (faza A) su ubrzale eroziju 9–13 %, a cijelu simulaciju 4–7 %, uz bit-identične rezultate. '
+    'Iskorištenost jezgara od 9 % je očekivana za kod s jednom niti (poglavlje 7).',
     '<b>88 automatskih testova prolazi</b> (prije ove faze ih je bilo 57). Kad stijena nije zadana, rezultati '
     'su bit-identični verziji od prije, što provjerava poseban test.',
 ])
@@ -153,8 +153,8 @@ s += [table([
      'stijene, scenarij „rijeka", kontrole i prikaz u engineu.', 'Poglavlja 3–5'],
     ['Projekat kao DLL umjesto izmjena enginea', '<b>Gotovo.</b> C API (verzija 2), paket u '
      + C('external/prs-erosion') + ', jezgro enginea netaknuto.', 'Poglavlje 2'],
-    ['Optimizacija prema Intel VTune mjerenjima', '<b>U toku.</b> Profil i novi T<sub>seq</sub> su gotovi, uska grla '
-     'su pronađena; optimizacije (faza A) slijede.', 'Poglavlje 7'],
+    ['Optimizacija prema Intel VTune mjerenjima', '<b>Prvi dio gotov.</b> Profil, faza A (sekvencijalne '
+     'optimizacije, 4–7 % brže) i mjerenje prije/poslije. Sljedeće: SIMD i OpenMP.', 'Poglavlje 7'],
 ], [55 * mm, 88 * mm, PAGE_W - 143 * mm])]
 s += [Spacer(1, 4), P(
     'Jedan dio prvobitnog plana je namjerno izbačen: <b>otvoreni rub mreže</b>, kroz koji bi voda i sediment '
@@ -416,16 +416,16 @@ s += [P('T<sub>seq</sub> poslije uvođenja stijene', h2), table([
 ], [18 * mm, 28 * mm, 28 * mm, 22 * mm, 38 * mm, PAGE_W - 134 * mm])]
 s += [Spacer(1, 4), P(
     'Isti uslovi kao prvo mjerenje (CPU 0, punjač, Best performance, medijan 5 ponavljanja). Stijena košta 0–5 % u '
-    'eroziji, a ukupno vrijeme je u granicama šuma. <b>Novi baseline za speedupove je</b> '
-    + C('bench/results/seq_v2.csv') + '. Rasipanje na 1024² i 2048² je veće zbog po jednog sporog ponavljanja; '
+    'eroziji, a ukupno vrijeme je u granicama šuma. Ovo je baseline prije faze A ('
+    + C('bench/results/seq_v2.csv') + '); poslije faze A baseline je ' + C('seq_v3.csv') + ' (ispod). Rasipanje na 1024² i 2048² je veće zbog po jednog sporog ponavljanja; '
     'medijan to ne pomjera, ali za konačne brojke u izvještaju mjerenje treba ponoviti. Vremena iz VTune runova '
     'nisu T<sub>seq</sub>, jer hardversko uzorkovanje usporava program.')]
 
 s += [P('Zaključci i plan optimizacije', h2), table([
     ['Faza', 'Šta', 'Rješava', 'Procjena'],
-    ['<b>A</b> (sljedeća)', C('-fno-math-errno') + '; dijeljenja koja su uvijek ista izvan petlje; erozija/'
-     'depozicija bez ' + C('if'), 'dijeljenje, grananje, priprema za SIMD', '10–20 % brže; rezultati bit-identični '
-     '(' + C('test_golden.cpp') + ')'],
+    ['<b>A</b> (urađeno)', C('-fno-math-errno') + '; dijeljenja koja su uvijek ista izvan petlje; erozija/'
+     'depozicija bez ' + C('if'), 'dijeljenje, grananje, priprema za SIMD', 'procjena 10–20 %, izmjereno 4–7 %; '
+     'izbor bez ' + C('if') + ' odbačen'],
     ['B', 'SIMD (AVX2), 8 brojeva odjednom', 'FP Vector 0,2 %; dijeljenje i korijen 8 odjednom',
      'najveći dobitak na jednom jezgru'],
     ['C', 'OpenMP', 'iskorištenost 9 % → cilj ~80 %; paziti na P/E jezgra i memoriju na 2048²', ''],
@@ -433,8 +433,64 @@ s += [P('Zaključci i plan optimizacije', h2), table([
 ], [24 * mm, 56 * mm, 52 * mm, PAGE_W - 132 * mm])]
 s += [Spacer(1, 4), P(
     'Poslije svake faze: novi T<sub>seq</sub> (' + C('bench_seq.ps1') + ') i ponovo ' + C('vtune.ps1 -Analysis uarch')
-    + ' i ' + C('hotspots') + ' na 512², pa poređenje s ovim stanjem. Prije faze A treba izjednačiti scenarij: VTune '
-    'je mjerio suh fBm teren s kišom, a ' + C('bench_seq.ps1') + ' počinje sa slojem vode od 1 m.', small)]
+    + ' i ' + C('hotspots') + ' na 512², pa poređenje s prethodnim stanjem. Runovi iznad su mjereni sa suhim fBm '
+    'terenom i kišom; od faze A VTune koristi isti scenarij kao T<sub>seq</sub> (sloj vode 1 m + kiša).', small)]
+
+s += [P('Faza A: šta je urađeno i šta je izmjereno', h2), P(
+    'Svaka izmjena je provjerena testom kontrolnih zbirova (rezultati bit-identični, svih 88 testova prolazi) i '
+    'izmjerena naizmjeničnim poređenjem starog i novog builda (A/B, CPU 0, punjač, Best performance). Zadržane su '
+    'samo izmjene koje pomažu na svim veličinama mreže.')]
+s += [table([
+    ['Izmjena', 'Ideja iz profila', 'Ishod (A/B)', 'Zadržano'],
+    [C('-fno-math-errno'), C('sqrt') + ' s granom za ' + C('errno'), C('sqrt') + ' je jedna instrukcija; erozija '
+     '~3 % brža', '<b>da</b>'],
+    [C('invX') + '/' + C('invY') + ' jednom, ne u svakoj ćeliji', 'dijeljenje čiji je rezultat uvijek isti',
+     'erozija još ~7 % brža', '<b>da</b>'],
+    ['erozija/depozicija bez grananja', '29 % Bad Speculation u eroziji', '<b>erozija 1,9× sporija</b>: rad obje '
+     'grane i prebacivanje float/integer registara koštaju više od promašaja', 'ne (ostaje za SIMD)'],
+    [C('computeFlux') + ': dijeli samo kad je K < 1', 'dijeljenje u svakoj ćeliji', '2048²: −15 %, ali '
+     '<b>512²: +16 %</b> (novi uslov se često promaši)', 'ne'],
+], [44 * mm, 38 * mm, 70 * mm, PAGE_W - 152 * mm])]
+
+s += [Spacer(1, 6), table([
+    ['512², isti scenarij, ista sesija', 'prije', 'poslije', 'promjena'],
+    ['ukupno ms/korak (Hotspots run)', '4,183', '3,940', '<b>−5,8 %</b>'],
+    ['ukupno ms/korak (Microarchitecture run)', '4,471', '4,143', '<b>−7,3 %</b>'],
+    ['erozija ms/korak (Microarchitecture run)', '2,132', '1,910', '−10,4 %'],
+    ['ciklusa (clockticks)', '59,4·10<super>9</super>', '55,7·10<super>9</super>', '−6,3 %'],
+    ['instrukcija', '174,7·10<super>9</super>', '170,4·10<super>9</super>', '−2,4 %'],
+    ['Core Bound', '24,4 %', '20,6 %', ''],
+    ['FP Divider (udio ciklusa)', '54,5 %', '49,6 %', ''],
+    ['Bad Speculation', '22,1 %', '22,5 %', 'grana erozija/depozicija ostaje'],
+    [C('erodeDeposit') + ': ciklusa / Core Bound', '21,7·10<super>9</super> / 30,3 %',
+     '18,0·10<super>9</super> / 18,1 %', '−17 % ciklusa'],
+], [66 * mm, 34 * mm, 34 * mm, PAGE_W - 134 * mm])]
+s += [Spacer(1, 4), P(
+    'Vremena su iz tajmera samog programa; pod VTune-om je program sporiji nego u T<sub>seq</sub>. VTune udjeli po '
+    'funkcijama se između dva različita builda ne mogu direktno porediti (npr. transport +50 % u Hotspots, a '
+    'tajmer programa pokazuje −5 %), pa su mjerodavni tajmeri faza i ukupni brojači.', small)]
+
+s += [P('T<sub>seq</sub> poslije faze A', h2), table([
+    ['N', 'ukupno ms/korak', 'erozija ms/korak', 'fluks + voda + transport (kod nepromijenjen)'],
+    ['256²', '0,953 → 0,896 (<b>−6,0 %</b>)', '0,451 → 0,401 (−10,9 %)', '0,494 → 0,485'],
+    ['512²', '3,435 → 3,395 (−1,2 %)', '1,425 → 1,299 (−8,8 %)', '1,963 → 2,061'],
+    ['1024²', '12,59 → 12,65 (+0,5 %)', '3,52 → 3,05 (−13,4 %)', '8,65 → 9,16'],
+    ['2048²', '53,54 → 53,62 (+0,1 %)', '13,74 → 12,01 (−12,6 %)', '32,34 → 33,83'],
+], [18 * mm, 44 * mm, 44 * mm, PAGE_W - 106 * mm])]
+s += [Spacer(1, 4), P(
+    'Erozija je dosljedno 9–13 % brža. Na 1024² i 2048² se ukupni dobitak ne vidi, jer su faze čiji se kod nije '
+    'mijenjao bile 2–8 % sporije nego u sesiji ' + C('seq_v2') + '. Njihov strojni kod je identičan prije i poslije '
+    '(provjereno disasemblerom), pa je to varijacija između dvije sesije mjerenja, a ne posljedica izmjene. '
+    'Poređenja u istoj sesiji pokazuju <b>ukupno 4–7 % brže</b>. Novi baseline za speedupove je '
+    + C('bench/results/seq_v3.csv') + '; za konačne brojke u izvještaju T<sub>seq</sub> treba izmjeriti u istoj '
+    'sesiji kao paralelne verzije.')]
+s += [note(
+    '<b>Ispravka ranijeg tumačenja.</b> ' + C('std::sqrt') + ' je u profilu imao 80 % Bad Speculation, što smo '
+    'pripisali grani za ' + C('errno') + '. Poslije ' + C('-fno-math-errno') + ' te grane nema, a VTune i dalje '
+    'pokazuje 62 %. Dakle većina je bila pogrešno pripisana: kazna za promašenu granu erozija/depozicija pada na '
+    'instrukcije neposredno prije nje, a to su korijeni. <b>Pouka:</b> profil pokazuje gdje je problem, ali tek '
+    'mjerenje kaže koja popravka pomaže. Dvije od četiri izmjene koje je profil opravdavao su bile sporije ili '
+    'nekonzistentne.')]
 
 # ── Testovi, commitovi, otvoreno ─────────────────────────────────────────────
 s += [P('8. Testovi', h1), table([
@@ -463,6 +519,8 @@ s += [P('9. Commitovi', h1), table([
     ['', C('de6fb39'), 'Stijena 7: C API verzija 2'],
     ['', C('dc38bd7'), 'README: kontrole za stijenu u 3D prikazu'],
     ['', C('525fafa'), 'Skripta za profilisanje u VTune-u (' + C('bench/vtune.ps1') + ')'],
+    ['', C('f384d23'), 'VTune profil sekvencijalne verzije, ovaj PDF'],
+    ['', C('53847c5'), 'Faza A: sekvencijalne optimizacije'],
     ['Fork enginea', C('e6c5dd2') + ', ' + C('83fb66d'), 'Prelazak na DLL, vraćene izmjene jezgra enginea, dokumentacija'],
     ['', C('73e560f'), 'Kontrole za stijenu, scenarij rijeke, siva gola stijena, paket DLL-a'],
     ['', C('2643fa6'), 'Dokumentacija (' + C('docs/erosion.md') + ')'],
@@ -487,8 +545,8 @@ s += [Preformatted(
 
 s += [P('11. Šta je otvoreno', h1)]
 s += bullets([
-    '<b>Optimizacija, faza A</b> (poglavlje 7): ' + C('-fno-math-errno') + ', manje dijeljenja, erozija bez '
-    + C('if') + '. Zatim novo mjerenje i VTune poređenje prije/poslije, pa SIMD i OpenMP.',
+    '<b>SIMD (faza B), pa OpenMP (faza C).</b> SIMD je sada najveći preostali dobitak na jednom jezgru: dijeljenje, '
+    'korijen i izbor bez skoka za 8 ćelija odjednom. OpenMP diže iskorištenost jezgara s 9 % prema cilju od ~80 %.',
     '<b>Pitanja za asistenta:</b> da li „određena visina bude kamenje" znači stijenu ispod neke visine ili gole '
     'vrhove (podržano je oboje), i da li mu odgovara oblik integracije: DLL sa simulacijom, a mala scena u '
     'engineu.',

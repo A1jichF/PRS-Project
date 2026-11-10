@@ -111,7 +111,7 @@ i7-1355U, CPU 0 (P-jezgro), na punjaču, Windows režim **"Best performance"**, 
 | 1024² | 12,9 | 81,5 | 3,04 | 3,57 | 2,55 | 3,36 | 0,45 | 3,7 % |
 | 2048² | 54,3 | 77,3 | 12,3 | 14,8 | 10,6 | 13,1 | 3,41 | 2,1 % |
 
-Poslije uvođenja stijene (10. 11. 2026, [bench/results/seq_v2.csv](bench/results/seq_v2.csv)): 256² 0,953, 512² 3,435, 1024² 12,59, 2048² 53,54 ms/korak, tj. −3 % do +1,5 %, u granicama šuma; erozija sama 0–5 % sporija. **Novi baseline za speedupove je `seq_v2.csv`.** Detalji i VTune profil: [docs/VTune_sekvencijalna.md](docs/VTune_sekvencijalna.md).
+Poslije uvođenja stijene (10. 11. 2026, [bench/results/seq_v2.csv](bench/results/seq_v2.csv)): 256² 0,953, 512² 3,435, 1024² 12,59, 2048² 53,54 ms/korak, tj. −3 % do +1,5 %, u granicama šuma; erozija sama 0–5 % sporija. Poslije faze A (sekvencijalne optimizacije prema VTune-u, [bench/results/seq_v3.csv](bench/results/seq_v3.csv)): erozija 9–13 % brža, ukupno 4–7 % u poređenjima iz iste sesije. **Novi baseline za speedupove je `seq_v3.csv`.** Detalji i VTune profil: [docs/VTune_sekvencijalna.md](docs/VTune_sekvencijalna.md).
 
 U režimu "Balanced" je isto mjerenje bilo 8–11 % sporije i s rasipanjem do 7,3 % ([bench/results/seq_balanced.csv](bench/results/seq_balanced.csv)). Sva kasnija mjerenja (OpenMP, SIMD) rade se u režimu "Best performance".
 
