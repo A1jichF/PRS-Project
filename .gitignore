@@ -8,3 +8,7 @@ compile_commands.json
 # Izlazi simulacije
 *.pgm
 !Izvori/**/*.pgm
+
+# VTune: build za profilisanje i sirovi rezultati (izvještaji u vtune/reports se šalju)
+build-vtune/
+vtune/results/

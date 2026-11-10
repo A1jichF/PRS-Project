@@ -131,6 +131,20 @@ cmake --install build --prefix ..\opengl-forward-renderer\external\prs-erosion
 
   Nakon toga se u forku commitaju promijenjeni fajlovi (`build(erosion): update prs_erosion DLL`).
 
+### Profilisanje (Intel VTune)
+
+[bench/vtune.ps1](bench/vtune.ps1) gradi poseban build za profilisanje (`build-vtune`: iste optimizacije kao Release, `-O3`, plus simboli `-g`), pokreće `erosion_cli` pod VTune-om vezan za CPU 0 i izvozi izvještaje u `vtuneeports\<tag>\` (sažetak, funkcije, linije koda, top-down, uslovi mjerenja). Sirovi rezultat za VTune GUI ostaje u `vtuneesults\<tag>\` (nije u gitu).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File benchtune.ps1 -Analysis hotspots -Size 512
+powershell -ExecutionPolicy Bypass -File benchtune.ps1 -Analysis hotspots -Size 2048
+powershell -ExecutionPolicy Bypass -File benchtune.ps1 -Analysis uarch -Size 512     # traži sampling drajver
+```
+
+- MinGW GCC pravi DWARF simbole, a VTune 2026 ih čita: imena funkcija i linije koda se vide bez prelaska na Clang/MSVC.
+- `hotspots` radi bez drajvera (softversko uzorkovanje). `uarch` i `memory` traže VTune sampling drajver; na Windowsu 11 s uključenim *Memory integrity* (Core isolation) drajver se obično ne može učitati.
+- Uslovi su isti kao za T_seq: punjač i power mode *Best performance* (skripta upozorava ako nije).
+
 ### 3D prikaz u opengl-forward-renderer
 
 Simulacija se može gledati uživo u 3D, u forku engina [KerimSikalo/opengl-forward-renderer](https://github.com/KerimSikalo/opengl-forward-renderer/tree/feature/erosion-scene) (grana `feature/erosion-scene`, scena **"Erosion (PRS)"**). Fork treba biti kloniran **pored** ovog foldera:
