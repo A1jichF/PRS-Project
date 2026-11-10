@@ -1,0 +1,25 @@
+Function,CPU Time,CPU Time:Effective Time,CPU Time:Spin Time,CPU Time:Overhead Time,Module,Function (Full),Source File,Start Address
+erosion::seq::transportSedimentFlux,2.758546,2.758546,0.0,0.0,erosion_cli.exe,"erosion::seq::transportSedimentFlux(erosion::Grid&, erosion::Params const&, std::vector<float, erosion::AlignedAllocator<float, (unsigned long long)64>>&, std::vector<float, erosion::AlignedAllocator<float, (unsigned long long)64>>&)",KernelsSeq.cpp,0x140008d60
+erosion::seq::erodeDeposit,2.392741,2.392741,0.0,0.0,erosion_cli.exe,"erosion::seq::erodeDeposit(erosion::Grid&, erosion::Params const&, std::vector<float, erosion::AlignedAllocator<float, (unsigned long long)64>>&)",KernelsSeq.cpp,0x140007e30
+erosion::seq::computeFlux,2.326217,2.326217,0.0,0.0,erosion_cli.exe,"erosion::seq::computeFlux(erosion::Grid&, erosion::Params const&)",KernelsSeq.cpp,0x140007310
+erosion::seq::updateWaterAndVelocity,1.957026,1.957026,0.0,0.0,erosion_cli.exe,"erosion::seq::updateWaterAndVelocity(erosion::Grid&, erosion::Params const&)",KernelsSeq.cpp,0x1400078c0
+std::min<float>,0.470335,0.470335,0.0,0.0,erosion_cli.exe,"std::min<float>(float const&, float const&)",stl_algobase.h,0x1400080a0
+erosion::seq::evaporate,0.407736,0.407736,0.0,0.0,erosion_cli.exe,"erosion::seq::evaporate(erosion::Grid&, erosion::Params const&)",KernelsSeq.cpp,0x140009300
+std::sqrt,0.210170,0.210170,0.0,0.0,erosion_cli.exe,std::sqrt(float),cmath,0x14000802d
+erosion::seq::addWater,0.199467,0.199467,0.0,0.0,erosion_cli.exe,"erosion::seq::addWater(erosion::Grid&, erosion::Params const&, std::span<erosion::WaterSource const, (unsigned long long)18446744073709551615>)",KernelsSeq.cpp,0x1400070c0
+erosion::gradientNoise,0.088456,0.088456,0.0,0.0,erosion_cli.exe,"erosion::gradientNoise(float, float, unsigned int)",TerrainGen.cpp,0x140002dc0
+fade,0.077401,0.077401,0.0,0.0,erosion_cli.exe,fade,TerrainGen.cpp,0x140002fa2
+lerp,0.031262,0.031262,0.0,0.0,erosion_cli.exe,lerp,TerrainGen.cpp,0x14000301a
+"std::vector<float, erosion::AlignedAllocator<float, (unsigned long long)64>>::operator[]",0.030761,0.030761,0.0,0.0,erosion_cli.exe,"std::vector<float, erosion::AlignedAllocator<float, (unsigned long long)64>>::operator[](unsigned long long)",stl_vector.h,0x1400032ca
+aligned_free,0.016133,0.016133,0.0,0.0,ucrtbase.dll,aligned_free,[Unknown],0x18006a800
+erosion::fieldSum,0.015907,0.015907,0.0,0.0,erosion_cli.exe,"erosion::fieldSum(std::vector<float, erosion::AlignedAllocator<float, (unsigned long long)64>> const&)",Diagnostics.cpp,0x1400050b9
+hash2,0.015905,0.015905,0.0,0.0,erosion_cli.exe,hash2,TerrainGen.cpp,0x140002e7d
+"std::vector<float, erosion::AlignedAllocator<float, (unsigned long long)64>>::assign",0.015849,0.015849,0.0,0.0,erosion_cli.exe,"std::vector<float, erosion::AlignedAllocator<float, (unsigned long long)64>>::assign(unsigned long long, float const&)",stl_vector.h,0x140001d1f
+std::minmax_element<float const*>,0.015824,0.015824,0.0,0.0,erosion_cli.exe,"std::minmax_element<float const*>(float const*, float const*)",stl_algo.h,0x140003d48
+std::isfinite,0.015774,0.015774,0.0,0.0,erosion_cli.exe,std::isfinite(float),cmath,0x1400051fe
+hash2,0.015570,0.015570,0.0,0.0,erosion_cli.exe,hash2,TerrainGen.cpp,0x140002ed8
+gradDot,0.015188,0.015188,0.0,0.0,erosion_cli.exe,gradDot,TerrainGen.cpp,0x140002e3a
+main,0.015014,0.015014,0.0,0.0,erosion_cli.exe,main,main.cpp,0x1400dab40
+func@0x1400c0040,0.014853,0.014853,0.0,0.0,erosion_cli.exe,func@0x1400c0040,[Unknown],0x1400c0040
+NtWaitForSingleObject,0.010593,0.0,0.010593,0.0,ntdll.dll,NtWaitForSingleObject,[Unknown],0x180166450
+[pincrt.dll],0.000014,0.000014,0.0,0.0,pincrt.dll,[pincrt.dll],[Unknown],0x0

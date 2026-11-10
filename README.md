@@ -6,6 +6,12 @@ Cilj je implementirati simulaciju hidrauličke erozije terena zasnovanu na jedna
 
 ## Dokumentacija
 
+Pregledi urađenog za tim (folder [docs/](docs/)):
+
+- [PRS_pregled_uradjenog.pdf](docs/PRS_pregled_uradjenog.pdf): sekvencijalna verzija, koraci 1–6, T_seq (8. 11. 2026).
+- [PRS_stijena_rijeka_DLL.pdf](docs/PRS_stijena_rijeka_DLL.pdf): stijena i riječna korita, DLL za engine, VTune profil (10. 11. 2026). Izvor: [docs/izvor_pdf/](docs/izvor_pdf/).
+- [VTune_sekvencijalna.md](docs/VTune_sekvencijalna.md): sva VTune mjerenja sekvencijalne verzije prije optimizacije, zaključci i plan.
+
 Folder [Izvori/](Izvori/) sadrži naučne radove, linkove i ostale dokumente projekta.
 
 - **[Pregled metoda erozije/](Izvori/Pregled%20metoda%20erozije/)**: pregled oblasti i drugih pristupa simulaciji erozije, da bismo opravdali zašto ih ne biramo.
@@ -96,7 +102,7 @@ Mjerenja raditi s laptopom **na punjaču** i u režimu "Best performance".
 
 ### Rezultati: sekvencijalna verzija (`T_seq`)
 
-i7-1355U, CPU 0 (P-jezgro), na punjaču, Windows režim **"Best performance"**, GCC 16.2 `-O2`, scenarij `layer` + kiša 0,02 (sve faze aktivne), medijan 5 ponavljanja. Sirovi podaci: [bench/results/seq.csv](bench/results/seq.csv).
+i7-1355U, CPU 0 (P-jezgro), na punjaču, Windows režim **"Best performance"**, GCC 16.2 `-O3` (CMake Release), scenarij `layer` + kiša 0,02 (sve faze aktivne), medijan 5 ponavljanja. Sirovi podaci: [bench/results/seq.csv](bench/results/seq.csv).
 
 | N | ms/korak | Mćelija/s | fluks | transport | voda + brzina | erozija | dodavanje + isparavanje | rasipanje |
 |---|---|---|---|---|---|---|---|---|
@@ -104,6 +110,8 @@ i7-1355U, CPU 0 (P-jezgro), na punjaču, Windows režim **"Best performance"**, 
 | 512² | 3,54 | 74,1 | 0,76 | 0,69 | 0,61 | 1,43 | 0,06 | 2,6 % |
 | 1024² | 12,9 | 81,5 | 3,04 | 3,57 | 2,55 | 3,36 | 0,45 | 3,7 % |
 | 2048² | 54,3 | 77,3 | 12,3 | 14,8 | 10,6 | 13,1 | 3,41 | 2,1 % |
+
+Poslije uvođenja stijene (10. 11. 2026, [bench/results/seq_v2.csv](bench/results/seq_v2.csv)): 256² 0,953, 512² 3,435, 1024² 12,59, 2048² 53,54 ms/korak, tj. −3 % do +1,5 %, u granicama šuma; erozija sama 0–5 % sporija. **Novi baseline za speedupove je `seq_v2.csv`.** Detalji i VTune profil: [docs/VTune_sekvencijalna.md](docs/VTune_sekvencijalna.md).
 
 U režimu "Balanced" je isto mjerenje bilo 8–11 % sporije i s rasipanjem do 7,3 % ([bench/results/seq_balanced.csv](bench/results/seq_balanced.csv)). Sva kasnija mjerenja (OpenMP, SIMD) rade se u režimu "Best performance".
 
@@ -133,7 +141,9 @@ cmake --install build --prefix ..\opengl-forward-renderer\external\prs-erosion
 
 ### Profilisanje (Intel VTune)
 
-[bench/vtune.ps1](bench/vtune.ps1) gradi poseban build za profilisanje (`build-vtune`: iste optimizacije kao Release, `-O3`, plus simboli `-g`), pokreće `erosion_cli` pod VTune-om vezan za CPU 0 i izvozi izvještaje u `vtuneeports\<tag>\` (sažetak, funkcije, linije koda, top-down, uslovi mjerenja). Sirovi rezultat za VTune GUI ostaje u `vtuneesults\<tag>\` (nije u gitu).
+[bench/vtune.ps1](bench/vtune.ps1) gradi poseban build za profilisanje (`build-vtune`: iste optimizacije kao Release, `-O3`, plus simboli `-g`), pokreće `erosion_cli` pod VTune-om vezan za CPU 0 i izvozi izvještaje u `vtune
+eports\<tag>\` (sažetak, funkcije, linije koda, top-down, uslovi mjerenja). Sirovi rezultat za VTune GUI ostaje u `vtune
+esults\<tag>\` (nije u gitu).
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File benchtune.ps1 -Analysis hotspots -Size 512
@@ -144,6 +154,9 @@ powershell -ExecutionPolicy Bypass -File benchtune.ps1 -Analysis uarch -Size 51
 - MinGW GCC pravi DWARF simbole, a VTune 2026 ih čita: imena funkcija i linije koda se vide bez prelaska na Clang/MSVC.
 - `hotspots` radi bez drajvera (softversko uzorkovanje). `uarch` i `memory` traže VTune sampling drajver; na Windowsu 11 s uključenim *Memory integrity* (Core isolation) drajver se obično ne može učitati.
 - Uslovi su isti kao za T_seq: punjač i power mode *Best performance* (skripta upozorava ako nije).
+- `uarch` i `memory` se pokreću iz PowerShella **kao Administrator** (poslije `amplxe-sepreg.exe -i`); na ovom laptopu rade i uz uključen *Memory integrity*.
+
+**Rezultati sekvencijalne verzije** (prije optimizacije, detalji u [docs/VTune_sekvencijalna.md](docs/VTune_sekvencijalna.md)): iskorištenost jezgara 9,1 % (očekivano: jedna nit na 10 jezgara); jedinica za dijeljenje zauzeta u 52 % ciklusa na 512²; 16 % slotova izgubljeno na pogrešno predviđena grananja (u eroziji 29 %); vektorskih (SIMD) operacija 0,2 %; na 2048² jedno jezgro troši u prosjeku 13,4 od 24 GB/s propusnosti RAM-a.
 
 ### 3D prikaz u opengl-forward-renderer
 

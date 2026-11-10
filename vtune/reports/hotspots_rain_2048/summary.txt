@@ -1,0 +1,39 @@
+Elapsed Time: 11.751s
+    CPU Time: 11.117s
+        Effective Time: 11.106s
+        Spin Time: 0.011s
+        Overhead Time: 0s
+    Total Thread Count: 2
+    Paused Time: 0s
+
+Top Hotspots
+Function                              Module           CPU Time  % of CPU Time(%)
+------------------------------------  ---------------  --------  ----------------
+erosion::seq::transportSedimentFlux   erosion_cli.exe    2.759s             24.8%
+erosion::seq::erodeDeposit            erosion_cli.exe    2.393s             21.5%
+erosion::seq::computeFlux             erosion_cli.exe    2.326s             20.9%
+erosion::seq::updateWaterAndVelocity  erosion_cli.exe    1.957s             17.6%
+std::min<float>                       erosion_cli.exe    0.470s              4.2%
+[Others]                              N/A                1.212s             10.9%
+Effective Physical Core Utilization
+    Effective Logical Core Utilization: 14.0% (1.681 out of 12)
+Collection and Platform Info
+    Application Command Line: cmd.exe "/c" "start" "/b" "/wait" "/affinity" "1" "C:\Users\user\Documents\Programiranje\Repozitorij\PRS-Project\build-vtune\erosion_cli.exe" "--size" "2048" "--steps" "200" "--out" "NUL" "--water-out" "NUL" "--rain" "0.02" 
+    Operating System: Microsoft Windows 11
+    Computer Name: DESKTOP-HTA6DQM
+    Result Size: 4.2 MB 
+    Collection start time: 13:54:39 10/11/2026 UTC
+    Collection stop time: 13:54:51 10/11/2026 UTC
+    Collector Type: Event-based counting driver,User-mode sampling and tracing
+    CPU
+        Name: Intel(R) microarchitecture code named Raptorlake-P
+        Frequency: 2.611 GHz
+        Logical CPU Count: 12
+        Cache Allocation Technology
+            Level 2 capability: not detected
+            Level 3 capability: not detected
+
+If you want to skip descriptions of detected performance issues in the report,
+enter: vtune -report summary -report-knob show-issues=false -r <my_result_dir>.
+Alternatively, you may view the report in the csv format: vtune -report
+<report_name> -format=csv.

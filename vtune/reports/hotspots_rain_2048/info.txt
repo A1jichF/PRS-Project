@@ -1,0 +1,9 @@
+﻿tag:          hotspots_rain_2048
+analiza:      hotspots
+scenarij:     rain, 2048x2048, 200 koraka
+komanda:      erosion_cli --size 2048 --steps 200 --out NUL --water-out NUL --rain 0.02
+CPU 0:        True
+commit:       525fafa
+CPU:          13th Gen Intel(R) Core(TM) i7-1355U
+napajanje:    punjac, power mode: Best performance
+datum:        2026-11-10 14:55

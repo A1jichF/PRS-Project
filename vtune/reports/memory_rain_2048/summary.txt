@@ -1,0 +1,57 @@
+Elapsed Time: 12.519s
+    CPU Time: 11.449s
+    Performance-core (P-core)
+        Memory Bound: 11.5% of Pipeline Slots
+            L1 Bound: 3.6% of Clockticks
+            L2 Bound: 0.7% of Clockticks
+            L3 Bound: 4.8% of Clockticks
+            DRAM Bound: 4.6% of Clockticks
+            Store Bound: 0.3% of Clockticks
+    Efficient-core (E-core)
+        Memory Bound: 0.0% of Clockticks
+            L1 Bound: 0.0% of Clockticks
+            L2 Bound: 0.0% of Clockticks
+            L3 Bound: 0.0% of Clockticks
+    Uncore
+        DRAM Bandwidth Bound: 13.7% of Elapsed Time
+         | The system spent much time heavily utilizing DRAM bandwidth. Improve
+         | data accesses to reduce cacheline transfers from/to memory using
+         | these possible techniques: 1) consume all bytes of each cacheline
+         | before it is evicted (for example, reorder structure elements and
+         | split non-hot ones); 2) merge compute-limited and bandwidth-limited
+         | loops; 3) use NUMA optimizations on a multi-socket system. Note:
+         | software prefetches do not help a bandwidth-limited application. Run
+         | Memory Access analysis to identify data structures to be allocated in
+         | High Bandwidth Memory (HBM), if available.
+         |
+    Loads: 58,961,768,800
+    Stores: 9,799,093,964
+    LLC Miss Count: 51,171,483
+    Total Thread Count: 6
+    Paused Time: 0s
+
+Bandwidth Utilization
+Bandwidth Domain  Platform Maximum  Observed Maximum  Average  % of Elapsed Time with High BW Utilization(%)
+----------------  ----------------  ----------------  -------  ---------------------------------------------
+DRAM, GB/sec      24                          19.100   13.370                                          13.7%
+Collection and Platform Info
+    Application Command Line: cmd.exe "/c" "start" "/b" "/wait" "/affinity" "1" "C:\Users\user\Documents\Programiranje\Repozitorij\PRS-Project\build-vtune\erosion_cli.exe" "--size" "2048" "--steps" "200" "--out" "NUL" "--water-out" "NUL" "--rain" "0.02" 
+    Operating System: Microsoft Windows 11
+    Computer Name: DESKTOP-HTA6DQM
+    Result Size: 72.3 MB 
+    Collection start time: 13:53:33 10/11/2026 UTC
+    Collection stop time: 13:53:46 10/11/2026 UTC
+    Collector Type: Event-based sampling driver
+    CPU
+        Name: Intel(R) microarchitecture code named Raptorlake-P
+        Frequency: 2.611 GHz
+        Logical CPU Count: 12
+        Max DRAM Single-Package Bandwidth: 24.000 GB/s
+        Cache Allocation Technology
+            Level 2 capability: not detected
+            Level 3 capability: not detected
+
+If you want to skip descriptions of detected performance issues in the report,
+enter: vtune -report summary -report-knob show-issues=false -r <my_result_dir>.
+Alternatively, you may view the report in the csv format: vtune -report
+<report_name> -format=csv.
