@@ -36,7 +36,10 @@ param(
     [switch]$HwSampling,         # hotspots s hardverskim uzorkovanjem (precizniji, traži drajver)
     [switch]$NoPin,              # bez vezivanja za CPU 0
     [switch]$AllowBattery,
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    # Folder s buildom (u odnosu na korijen projekta). Za poređenje prije/poslije
+    # optimizacije: -BuildDir build-vtune-before -SkipBuild (stari kod, vidi docs).
+    [string]$BuildDir = "build-vtune"
 )
 
 $ErrorActionPreference = "Stop"
@@ -78,10 +81,10 @@ Info "VTune: $vtune"
 # ── Build za profilisanje ────────────────────────────────────────────────────
 $msys = "C:\msys64\ucrt64\bin"
 if ((Test-Path $msys) -and ($env:PATH -notlike "*$msys*")) { $env:PATH = "$msys;$env:PATH" }
-$buildDir = Join-Path $root "build-vtune"
+$buildDir = Join-Path $root $BuildDir
 $exe      = Join-Path $buildDir "erosion_cli.exe"
 if (-not $SkipBuild) {
-    Info "Build (Release -O3 + simboli) u build-vtune ..."
+    Info "Build (Release -O3 + simboli) u $BuildDir ..."
     & cmake -S . -B $buildDir -G Ninja -DCMAKE_BUILD_TYPE=Release `
         "-DCMAKE_CXX_FLAGS=-g -fno-omit-frame-pointer" `
         -DPRS_BUILD_TESTS=OFF -DPRS_BUILD_DLL=OFF | Out-Null
@@ -98,8 +101,9 @@ if ($Steps -le 0) {
 }
 $appArgs = @("--size", "$Size", "--steps", "$Steps", "--out", "NUL", "--water-out", "NUL")
 switch ($Scenario) {
-    "rain"    { $appArgs += @("--rain", "0.02") }
-    "bedrock" { $appArgs += @("--rain", "0.02", "--soil-depth", "0.5") }
+    # Isti scenarij kao bench_seq.ps1 (T_seq): sloj vode 1 m + kiša 0,02.
+    "rain"    { $appArgs += @("--scenario", "layer", "--depth", "1", "--rain", "0.02") }
+    "bedrock" { $appArgs += @("--scenario", "layer", "--depth", "1", "--rain", "0.02", "--soil-depth", "0.5") }
     "river"   { $appArgs += @("--scenario", "river") }
 }
 if (-not $Tag) { $Tag = "${Analysis}_${Scenario}_${Size}" }
@@ -162,6 +166,7 @@ $cpu    = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim()
 @"
 tag:          $Tag
 analiza:      $Analysis$(if ($HwSampling) { ' (hw sampling)' })
+build:        $BuildDir
 scenarij:     $Scenario, ${Size}x${Size}, $Steps koraka
 komanda:      erosion_cli $($appArgs -join ' ')
 CPU 0:        $(-not $NoPin)

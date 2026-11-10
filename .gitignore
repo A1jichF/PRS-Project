@@ -10,7 +10,7 @@ compile_commands.json
 !Izvori/**/*.pgm
 
 # VTune: build za profilisanje i sirovi rezultati (izvještaji u vtune/reports se šalju)
-build-vtune/
+build-vtune*/
 vtune/results/
 vtune/reports/**/collect_log.txt
 vtune/reports/**/hw_events.csv

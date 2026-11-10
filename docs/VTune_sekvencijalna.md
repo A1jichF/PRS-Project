@@ -143,15 +143,40 @@ Isti uslovi kao prvo mjerenje (CPU 0, punjač, *Best performance*, scenarij `lay
 
 | Faza | Šta | Rješava | Procjena |
 |---|---|---|---|
-| **A** (sljedeća) | `-fno-math-errno`; dijeljenja koja su uvijek ista izvan petlje; erozija/depozicija bez `if` | zaključci 1, 2, priprema za 3 | 10–20 % brže sekvencijalno; rezultati bit-identični (provjera: `test_golden.cpp`) |
+| **A** (urađeno, poglavlje 10) | `-fno-math-errno`; dijeljenja koja su uvijek ista izvan petlje; erozija/depozicija bez `if` | zaključci 1, 2, priprema za 3 | procjena 10–20 %; izmjereno 2–5 % ukupno (erozija 9–13 %); izbor bez `if` odbačen |
 | B | SIMD (AVX2) | zaključak 3; dijeljenje i korijen 8 odjednom | najveći dobitak na jednom jezgru |
 | C | OpenMP | zaključak 5 (9 % → cilj ~80 %); paziti na P/E jezgra i memoriju na 2048² | |
 | D | spajanje kernela | zaključak 4 | samo ako OpenMP pokaže da 2048² koči memorija |
 
 Poslije svake faze: `bench_seq.ps1` (novi T_seq) i `vtune.ps1 -Analysis uarch -Size 512` + `hotspots -Size 512`, pa poređenje s ovim dokumentom.
 
-## 10. Napomene
+## 10. Faza A: urađeno (sekvencijalne optimizacije)
 
-- **Scenarij nije isti kao u `bench_seq.ps1`.** VTune scenarij `rain` počinje sa suhim fBm terenom, a T_seq sa slojem vode od 1 m (`--scenario layer --depth 1`). Udio grana i suhih ćelija se zato razlikuje, posebno na početku. Prije faze A treba izjednačiti scenarij u `vtune.ps1` i ponoviti dva „prije" runa (uarch i hotspots, 512²), da poređenje prije/poslije bude na istom scenariju.
+Svaka izmjena je provjerena testom kontrolnih zbirova ([tests/test_golden.cpp](../tests/test_golden.cpp)): **rezultati simulacije su bit-identični** onima prije optimizacije, a svih 88 testova prolazi. Svaka je zatim izmjerena brzim A/B poređenjem (naizmjenično stari i novi build, CPU 0, punjač, *Best performance*, scenarij kao T_seq, medijan 5–7 ponavljanja). To je orijentacija; pravi T_seq i VTune poređenje slijede.
+
+| Izmjena | Ideja iz profila | Ishod | Zadržano |
+|---|---|---|---|
+| `-fno-math-errno` ([CMakeLists.txt](../CMakeLists.txt)) | `std::sqrt` s granom za `errno` (80 % Bad Speculation) | `sqrt` je sada jedna instrukcija (`sqrtss`), bez poziva i grananja; erozija oko 3 % brža | **da** |
+| `invX`/`invY` izračunati jednom, ne u svakoj ćeliji (`erodeDeposit`) | dijeljenje u svakoj ćeliji, a rezultat uvijek isti | erozija još oko 7 % brža | **da** |
+| Erozija/depozicija bez grananja (obje grane + izbor bitovnom maskom) | 29 % Bad Speculation u `erodeDeposit` | **erozija 1,9× sporija**: prebacivanje između float i integer registara i rad obje grane u svakoj ćeliji koštaju više od pogrešnih predviđanja. GCC je običan `?:` za float ionako vratio u skokove. | ne (ostaje za SIMD, gdje je izbor jedna instrukcija, `blendv`) |
+| `computeFlux`: dijeljenje samo kad je K < 1 | dijeljenje u svakoj ćeliji | 2048²: fluks 15 % brži; **512²: 16 % sporiji** (novi uslov se često pogrešno predviđa) | ne (ne pomaže na svim veličinama) |
+
+Ukupni efekat zadržanih izmjena (A/B, stari prema novom buildu):
+
+| N | ukupno ms/korak | erozija ms/korak |
+|---|---|---|
+| 256² | 0,990 → 0,944 (**−4,6 %**) | 0,473 → 0,429 (−9,3 %) |
+| 512² | 3,734 → 3,584 (**−4,0 %**) | 1,614 → 1,436 (−11,1 %) |
+| 2048² | 55,25 → 54,07 (**−2,1 %**) | 14,14 → 12,35 (−12,7 %) |
+
+Dobitak je manji od procjene (10–20 %): od tri predložene izmjene samo dvije pomažu u skalarnom kodu. Ostala uska grla (dijeljenja koja zavise od podataka, korijeni, grananje) su svojstvo algoritma; na jednom jezgru ih smanjuje tek SIMD (faza B), gdje se dijeljenje, korijen i izbor bez skoka rade za 8 ćelija odjednom.
+
+**Pouka za izvještaj:** profil pokazuje gdje je problem, ali ne i koja popravka pomaže. Dvije od četiri izmjene koje profil opravdava su u mjerenju bile sporije ili nekonzistentne.
+
+## 11. Napomene
+
+
+
+- **Scenarij u ovom dokumentu nije isti kao u `bench_seq.ps1`.** Runovi iz poglavlja 2–6 su mjereni sa suhim fBm terenom i kišom, a T_seq sa slojem vode od 1 m (`--scenario layer --depth 1`). Od faze A `vtune.ps1` koristi isti scenarij kao T_seq, a kod prije optimizacije je sačuvan u `build-vtune-before` (`-BuildDir build-vtune-before -SkipBuild`), da se prije/poslije mjeri na istom scenariju.
 - **README je navodio `-O2` za T_seq; build je zapravo `-O3`** (CMake Release). Ispravljeno u README-ju; brojke se ne mijenjaju.
 - VTune 2026.6 čita MinGW (DWARF) simbole, pa za profilisanje nije trebao Clang ni MSVC.

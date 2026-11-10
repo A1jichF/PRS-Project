@@ -67,6 +67,9 @@ void computeFlux(Grid& g, const Params& p)
             if (y < H - 1) b_ = std::max(0.0f, fB[i] + k * (h - (b[i + W] + d[i + W])));
 
             // Ćelija ne smije poslati više vode nego što ima: Σf * dt <= d * l².
+            // Napomena: dijeljenje samo kad je K < 1 (uslov "Σf*dt > d*l²") je
+            // izmjereno: na 2048² 15 % brži fluks, ali na 512² 16 % sporiji, jer se
+            // novi uslov često pogrešno predviđa. Zato ostaje ovako.
             const float sum = l_ + r_ + t_ + b_;
             if (sum > 0.0f) {
                 const float K = std::min(1.0f, d[i] * cellArea / (sum * dt));
@@ -153,16 +156,26 @@ void erodeDeposit(Grid& g, const Params& p, Field& bNext)
     float*       s  = g.s.data();
     float*       bn = bNext.data();
 
+    // 1 / (razmak između tačaka razlike): 2l u unutrašnjosti (centralna razlika),
+    // l na rubu (jednostrana), 0 kad je mreža široka jednu ćeliju. Računa se jednom,
+    // a ne u svakoj ćeliji: dijeljenje je bilo usko grlo (VTune, FP Divider 52 %).
+    // Iste float operacije kao ranije (1 / (2 * l)), pa je rezultat bit-identičan.
+    const float invOneL = 1.0f / (1.0f * l);
+    const float invTwoL = 1.0f / (2.0f * l);
+    auto invSpacing = [&](int lo, int hi) {
+        return hi - lo == 2 ? invTwoL : (hi > lo ? invOneL : 0.0f);
+    };
+
     for (int y = 0; y < H; ++y) {
         // Centralna razlika u unutrašnjosti, jednostrana na rubu.
         const int   yu   = y > 0 ? y - 1 : y;
         const int   yd   = y < H - 1 ? y + 1 : y;
-        const float invY = yd > yu ? 1.0f / (static_cast<float>(yd - yu) * l) : 0.0f;
+        const float invY = invSpacing(yu, yd);
 
         for (int x = 0; x < W; ++x) {
             const int   xl   = x > 0 ? x - 1 : x;
             const int   xr   = x < W - 1 ? x + 1 : x;
-            const float invX = xr > xl ? 1.0f / (static_cast<float>(xr - xl) * l) : 0.0f;
+            const float invX = invSpacing(xl, xr);
 
             const std::size_t i  = g.idx(x, y);
             const float       gx = (b[g.idx(xr, y)] - b[g.idx(xl, y)]) * invX;
@@ -175,6 +188,11 @@ void erodeDeposit(Grid& g, const Params& p, Field& bNext)
             const float lmax  = invMaxDepth > 0.0f ? std::min(1.0f, d[i] * invMaxDepth) : 1.0f;
             const float C     = capacity * sinA * speed * lmax;
 
+            // Napomena: verzija bez grananja (obje grane + izbor bitovnom maskom)
+            // je izmjerena i bila je 1,9x SPORIJA u skalarnom kodu (prebacivanje
+            // između float i integer registara + rad obje grane u svakoj ćeliji
+            // košta više od pogrešnih predviđanja). Izbor bez skoka ostaje za SIMD,
+            // gdje postoji instrukcija za to (blendv). Vidi docs/VTune_sekvencijalna.md.
             if (C > s[i]) {
                 // Voda prvo odnosi tlo iznad stijene (debljine b - r). Stijena
                 // nikad nije iznad površine: ako je zadana viša, računa se od b.
