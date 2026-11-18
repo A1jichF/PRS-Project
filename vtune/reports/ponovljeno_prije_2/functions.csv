@@ -1,0 +1,14 @@
+Function,CPU Time,CPU Time:Effective Time,CPU Time:Spin Time,CPU Time:Overhead Time,Module,Function (Full),Source File,Start Address
+erosion::seq::erodeDeposit,4.604942,4.604942,0.0,0.0,erosion_cli.exe,"erosion::seq::erodeDeposit(erosion::Grid&, erosion::Params const&, std::vector<float, erosion::AlignedAllocator<float, (unsigned long long)64>>&)",KernelsSeq.cpp,0x140007e30
+erosion::seq::updateWaterAndVelocity,2.299991,2.299991,0.0,0.0,erosion_cli.exe,"erosion::seq::updateWaterAndVelocity(erosion::Grid&, erosion::Params const&)",KernelsSeq.cpp,0x1400078c0
+erosion::seq::computeFlux,2.237346,2.237346,0.0,0.0,erosion_cli.exe,"erosion::seq::computeFlux(erosion::Grid&, erosion::Params const&)",KernelsSeq.cpp,0x140007310
+erosion::seq::transportSedimentFlux,1.941428,1.941428,0.0,0.0,erosion_cli.exe,"erosion::seq::transportSedimentFlux(erosion::Grid&, erosion::Params const&, std::vector<float, erosion::AlignedAllocator<float, (unsigned long long)64>>&, std::vector<float, erosion::AlignedAllocator<float, (unsigned long long)64>>&)",KernelsSeq.cpp,0x140008d60
+std::sqrt,0.881685,0.881685,0.0,0.0,erosion_cli.exe,std::sqrt(float),cmath,0x14000802d
+std::min<float>,0.439765,0.439765,0.0,0.0,erosion_cli.exe,"std::min<float>(float const&, float const&)",stl_algobase.h,0x1400080a0
+erosion::seq::evaporate,0.094796,0.094796,0.0,0.0,erosion_cli.exe,"erosion::seq::evaporate(erosion::Grid&, erosion::Params const&)",KernelsSeq.cpp,0x140009300
+erosion::seq::addWater,0.062652,0.062652,0.0,0.0,erosion_cli.exe,"erosion::seq::addWater(erosion::Grid&, erosion::Params const&, std::span<erosion::WaterSource const, (unsigned long long)18446744073709551615>)",KernelsSeq.cpp,0x1400070c0
+NtWaitForSingleObject,0.021419,0.0,0.021419,0.0,ntdll.dll,NtWaitForSingleObject,[Unknown],0x180166450
+erosion::fieldSum,0.018713,0.018713,0.0,0.0,erosion_cli.exe,"erosion::fieldSum(std::vector<float, erosion::AlignedAllocator<float, (unsigned long long)64>> const&)",Diagnostics.cpp,0x140004fe5
+func@0x1800a074c,0.018355,0.018355,0.0,0.0,ucrtbase.dll,func@0x1800a074c,[Unknown],0x1800a074c
+RtlQueryPerformanceCounter,0.001422,0.001422,0.0,0.0,ntdll.dll,RtlQueryPerformanceCounter,[Unknown],0x18008b220
+[pincrt.dll],0.000345,0.000345,0.0,0.0,pincrt.dll,[pincrt.dll],[Unknown],0x0

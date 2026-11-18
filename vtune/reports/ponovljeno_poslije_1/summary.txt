@@ -1,0 +1,37 @@
+Elapsed Time: 13.196s
+    CPU Time: 12.140s
+        Effective Time: 12.119s
+        Spin Time: 0.021s
+        Overhead Time: 0s
+    Total Thread Count: 2
+    Paused Time: 0s
+
+Top Hotspots
+Function                              Module           CPU Time  % of CPU Time(%)
+------------------------------------  ---------------  --------  ----------------
+erosion::seq::erodeDeposit            erosion_cli.exe    3.951s             32.5%
+erosion::seq::transportSedimentFlux   erosion_cli.exe    2.295s             18.9%
+erosion::seq::computeFlux             erosion_cli.exe    2.212s             18.2%
+erosion::seq::updateWaterAndVelocity  erosion_cli.exe    1.694s             14.0%
+std::sqrt                             erosion_cli.exe    1.106s              9.1%
+[Others]                              N/A                0.882s              7.3%
+Collection and Platform Info
+    Application Command Line: cmd.exe "/c" "start" "/b" "/wait" "/affinity" "1" "C:\Users\user\Documents\Programiranje\Repozitorij\PRS-Project\build-vtune\erosion_cli.exe" "--size" "512" "--steps" "3000" "--out" "NUL" "--water-out" "NUL" "--scenario" "layer" "--depth" "1" "--rain" "0.02" 
+    Operating System: Microsoft Windows 11
+    Computer Name: DESKTOP-HTA6DQM
+    Result Size: 4.1 MB 
+    Collection start time: 15:07:32 18/11/2026 UTC
+    Collection stop time: 15:07:46 18/11/2026 UTC
+    Collector Type: User-mode sampling and tracing
+    CPU
+        Name: Intel(R) microarchitecture code named Raptorlake-P
+        Frequency: 2.611 GHz
+        Logical CPU Count: 12
+        Cache Allocation Technology
+            Level 2 capability: not detected
+            Level 3 capability: not detected
+
+If you want to skip descriptions of detected performance issues in the report,
+enter: vtune -report summary -report-knob show-issues=false -r <my_result_dir>.
+Alternatively, you may view the report in the csv format: vtune -report
+<report_name> -format=csv.

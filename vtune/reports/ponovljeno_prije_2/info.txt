@@ -1,0 +1,10 @@
+﻿tag:          ponovljeno_prije_2
+analiza:      hotspots
+build:        C:\Users\user\Documents\Programiranje\Repozitorij\PRS-Project\build-vtune-before
+scenarij:     rain, 512x512, 3000 koraka
+komanda:      erosion_cli --size 512 --steps 3000 --out NUL --water-out NUL --scenario layer --depth 1 --rain 0.02
+CPU 0:        True
+commit:       5eadf40
+CPU:          13th Gen Intel(R) Core(TM) i7-1355U
+napajanje:    punjac, power mode: Best performance
+datum:        2026-11-18 16:07
