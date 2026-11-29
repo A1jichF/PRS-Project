@@ -12,6 +12,7 @@ Pregledi urađenog za tim (folder [docs/](docs/)):
 - [PRS_stijena_rijeka_DLL.pdf](docs/PRS_stijena_rijeka_DLL.pdf): stijena i riječna korita, DLL za engine, VTune profil (10. 11. 2026). Izvor: [docs/izvor_pdf/](docs/izvor_pdf/).
 - [VTune_sekvencijalna.md](docs/VTune_sekvencijalna.md): sva VTune mjerenja sekvencijalne verzije prije optimizacije, zaključci i plan.
 - [PRS_OpenMP.pdf](docs/PRS_OpenMP.pdf): OpenMP paralelizacija, mjerenja i zaključci (29. 11. 2026). Ukratko i ovdje, u sekciji [OpenMP paralelizacija](#openmp-paralelizacija).
+- [PRS_popravke_voda_erozija.pdf](docs/PRS_popravke_voda_erozija.pdf): popravke poslije OpenMP laba: termalna erozija, shaderi, prigušenje talasa, ograničenje brzine, zašto nema potoka između jezera (29. 11. 2026).
 
 Folder [Izvori/](Izvori/) sadrži naučne radove, linkove i ostale dokumente projekta.
 

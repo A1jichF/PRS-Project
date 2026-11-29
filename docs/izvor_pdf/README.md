@@ -30,3 +30,14 @@ mjerenjima. `shot_omp_threads.jpg` je screenshot scene u rendereru (slider *Thre
 ```powershell
 python docs\izvor_pdf\make_pdf_omp.py docs\PRS_OpenMP.pdf
 ```
+
+# Izvor za PRS_popravke_voda_erozija.pdf
+
+Popravke poslije OpenMP laba (termalna erozija, shaderi, prigušenje talasa, ograničenje
+brzine, objašnjenje za potoke). `fix_*.jpg` su screenshotovi iz renderera (problemi koje
+je tim prijavio i stanje poslije popravke, lijevi UI panel odsječen) i mape iz mjerenja.
+Brojke su iz mjerenja opisanih u README-u.
+
+```powershell
+python docs\izvor_pdf\make_pdf_popravke.py docs\PRS_popravke_voda_erozija.pdf
+```
