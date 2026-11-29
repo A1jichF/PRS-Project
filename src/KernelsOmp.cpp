@@ -137,6 +137,8 @@ void updateWaterAndVelocity(Grid& g, const Params& p)
     const float  invCellArea = 1.0f / (l * l);
     const float  dt          = p.dt;
     const float  minDepth    = p.minDepthForVelocity;
+    const float  froude      = p.maxFroude; // 0 = bez ograničenja brzine
+    const float  gravity     = p.gravity;
     const float* fL          = g.fL.data();
     const float* fR          = g.fR.data();
     const float* fT          = g.fT.data();
@@ -168,8 +170,11 @@ void updateWaterAndVelocity(Grid& g, const Params& p)
             const float dBar = 0.5f * (d1 + d2);
 
             const float inv = dBar > minDepth ? 1.0f / (l * std::max(dBar, minDepth)) : 0.0f;
-            u[i] = dWX * inv;
-            v[i] = dWY * inv;
+            float ui = dWX * inv;
+            float vi = dWY * inv;
+            pipe::limitVelocity(ui, vi, dBar, froude, gravity);
+            u[i] = ui;
+            v[i] = vi;
         }
     }
 }
@@ -458,6 +463,8 @@ void stepFused(Grid& g, const Params& p, std::span<const WaterSource> sources, F
     // C: voda + erozija + isparavanje
     const float invCellArea = 1.0f / (l * l);
     const float minDepth    = p.minDepthForVelocity;
+    const float froude      = p.maxFroude;
+    const float gravity     = p.gravity;
     const float ks          = std::min(1.0f, p.dissolvingRate * p.dt);
     const float kd          = std::min(1.0f, p.depositionRate * p.dt);
     const float minTilt     = p.minTilt;
@@ -606,8 +613,9 @@ void stepFused(Grid& g, const Params& p, std::span<const WaterSource> sources, F
                 const float dBar = 0.5f * (d1 + d2);
 
                 const float inv = dBar > minDepth ? 1.0f / (l * std::max(dBar, minDepth)) : 0.0f;
-                const float ui  = dWX * inv;
-                const float vi  = dWY * inv;
+                float       ui  = dWX * inv;
+                float       vi  = dWY * inv;
+                pipe::limitVelocity(ui, vi, dBar, froude, gravity);
                 u[i] = ui;
                 v[i] = vi;
 

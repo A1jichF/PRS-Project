@@ -100,6 +100,8 @@ void updateWaterAndVelocity(Grid& g, const Params& p)
     const float  invCellArea = 1.0f / (l * l);
     const float  dt          = p.dt;
     const float  minDepth    = p.minDepthForVelocity;
+    const float  froude      = p.maxFroude; // 0 = bez ograničenja brzine
+    const float  gravity     = p.gravity;
     const float* fL          = g.fL.data();
     const float* fR          = g.fR.data();
     const float* fT          = g.fT.data();
@@ -136,8 +138,11 @@ void updateWaterAndVelocity(Grid& g, const Params& p)
             // oblik se direktno prevodi u SIMD "blend"). max(...) samo sprječava
             // dijeljenje nulom; za mokre ćelije ne mijenja rezultat.
             const float inv = dBar > minDepth ? 1.0f / (l * std::max(dBar, minDepth)) : 0.0f;
-            u[i] = dWX * inv;
-            v[i] = dWY * inv;
+            float ui = dWX * inv;
+            float vi = dWY * inv;
+            pipe::limitVelocity(ui, vi, dBar, froude, gravity);
+            u[i] = ui;
+            v[i] = vi;
         }
     }
 }

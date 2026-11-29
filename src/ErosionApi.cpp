@@ -67,6 +67,7 @@ PrsErosionParams toC(const erosion::Params& p)
     c.rainRate            = p.rainRate;
     c.evaporationRate     = p.evaporationRate;
     c.minDepthForVelocity = p.minDepthForVelocity;
+    c.maxFroude           = p.maxFroude;
     c.erosionEnabled      = p.erosionEnabled ? 1 : 0;
     c.sedimentCapacity    = p.sedimentCapacity;
     c.dissolvingRate      = p.dissolvingRate;
@@ -95,7 +96,7 @@ bool fromC(const PrsErosionParams& c, erosion::Params& out)
     const float nonNegative[] = {c.gravity, c.pipeArea, c.fluxDamping, c.rainRate, c.evaporationRate,
                                  c.minDepthForVelocity, c.sedimentCapacity,
                                  c.dissolvingRate, c.depositionRate, c.minTilt,
-                                 c.maxErosionDepth, c.rockErodibility, c.thermalRate};
+                                 c.maxErosionDepth, c.rockErodibility, c.thermalRate, c.maxFroude};
     for (float v : nonNegative) {
         if (!finite(v) || v < 0.0f) {
             setError("parametri moraju biti konačni i >= 0");
@@ -120,6 +121,7 @@ bool fromC(const PrsErosionParams& c, erosion::Params& out)
     p.rainRate            = c.rainRate;
     p.evaporationRate     = c.evaporationRate;
     p.minDepthForVelocity = c.minDepthForVelocity;
+    p.maxFroude           = c.maxFroude;
     p.erosionEnabled      = c.erosionEnabled != 0;
     p.sedimentCapacity    = c.sedimentCapacity;
     p.dissolvingRate      = c.dissolvingRate;

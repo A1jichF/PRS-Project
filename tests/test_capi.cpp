@@ -68,6 +68,7 @@ TEST(capi_zadani_parametri_isti_kao_Params)
     CHECK(c.sedimentTransport == PRS_TRANSPORT_FLUX);
     CHECK(c.thermalEnabled == 0);
     CHECK(c.fluxDamping == 0.0f);
+    CHECK(c.maxFroude == 0.0f);
     CHECK(c.talusAngleDeg == p.talusAngleDeg);
     CHECK(c.thermalRate == p.thermalRate);
 }

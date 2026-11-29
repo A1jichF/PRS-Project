@@ -41,6 +41,11 @@ struct Params {
     /// Ispod ove prosječne dubine brzina se postavlja na 0, jer bi dijeljenje
     /// malom dubinom dalo ogromne (nefizikalne) brzine na skoro suhim ćelijama.
     float minDepthForVelocity = 1e-4f;
+    /// Najveći Froudeov broj: |v| <= maxFroude * sqrt(g * d̄) (src/PipeFlux.h).
+    /// Bez toga (0, zadano, kao Mei) tanak sloj vode dobija brzinu ≈ l/dt
+    /// (100 m/s za nekoliko cm vode), pa erozija odnese cijelo tlo za sekundu
+    /// i zatrpa doline. README, "Ograničenje brzine".
+    float maxFroude = 0.0f;
 
     // ── Erozija i depozicija (korak 4) ───────────────────────────────────────
     //   C = Kc * max(sin α, minTilt) * |v| * lmax(d)

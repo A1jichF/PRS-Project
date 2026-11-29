@@ -324,3 +324,35 @@ TEST(prigusenje_ne_usporava_vodu_niz_nagib)
     CHECK(free > 8);
     CHECK(damped >= free - 1); // isti front (do jedne ćelije)
 }
+
+TEST(froude_ogranicava_brzinu_tankog_sloja)
+{
+    // Tanak sloj kiše na strmoj padini: bez ograničenja brzina ide do ~l/dt
+    // (ćelija se isprazni u jednom koraku), s maxFroude = 1 najviše sqrt(g*d).
+    auto maxSpeed = [](float froude, float* maxDepth) {
+        Grid g(48, 48, 2.0f);
+        for (int y = 0; y < g.height; ++y)
+            for (int x = 0; x < g.width; ++x)
+                g.b[g.idx(x, y)] = 1.5f * static_cast<float>(x); // strmo: pad 1,5 na 2 jedinice
+        Params p;
+        p.rainRate       = 0.005f;
+        p.erosionEnabled = false;
+        p.maxFroude      = froude;
+        Simulation sim(std::move(g), p);
+        sim.run(200);
+        float m = 0.0f, dm = 0.0f;
+        const Grid& r = sim.grid();
+        for (std::size_t i = 0; i < r.cellCount(); ++i) {
+            m  = std::max(m, std::sqrt(r.u[i] * r.u[i] + r.v[i] * r.v[i]));
+            dm = std::max(dm, r.d[i]);
+        }
+        *maxDepth = dm;
+        return m;
+    };
+    float d0, d1;
+    const float free    = maxSpeed(0.0f, &d0);
+    const float limited = maxSpeed(1.0f, &d1);
+    CHECK(free > 20.0f);                                      // artefakt ~ l/dt
+    CHECK(limited <= std::sqrt(9.81f * d1) * 1.0001f + 1e-4f); // <= Fr * sqrt(g * d)
+    CHECK(d0 == d1);                                          // tok vode isti (brzina ga ne mijenja)
+}

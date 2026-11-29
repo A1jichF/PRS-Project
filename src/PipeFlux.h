@@ -13,12 +13,33 @@
 // i f * 1.0f == f, pa je rezultat bit-identičan Mei-ju.
 
 #include <algorithm>
+#include <cmath>
 
 namespace erosion::pipe {
 
 inline float newFlux(float oldFlux, float accel, float keep)
 {
     return std::max(0.0f, (accel < 0.0f ? oldFlux * keep : oldFlux) + accel);
+}
+
+/// Ograničenje brzine prema dubini (Params::maxFroude): |v| <= Fr * sqrt(g * d̄).
+/// Ćelija s tankim slojem vode se u pipe modelu isprazni u jednom koraku, pa
+/// formula u = ΔW / (l * d̄) daje |v| ≈ l / dt (100 uz l = 2, dt = 0,02) za
+/// sloj od nekoliko centimetara. Ta lažna brzina pokreće eroziju (kapacitet
+/// ∝ |v|) i tanak sloj odnese cijelo tlo za sekundu. sqrt(g * d) je brzina
+/// talasa u vodi dubine d; prirodni tokovi rijetko idu brže od 1–2 puta toga.
+/// froude <= 0: bez ograničenja (Mei, bit-identično).
+inline void limitVelocity(float& u, float& v, float dBar, float froude, float gravity)
+{
+    if (froude <= 0.0f)
+        return;
+    const float vmax  = froude * std::sqrt(gravity * dBar);
+    const float speed2 = u * u + v * v;
+    if (speed2 > vmax * vmax) {
+        const float scale = vmax / std::sqrt(speed2);
+        u *= scale;
+        v *= scale;
+    }
 }
 
 } // namespace erosion::pipe

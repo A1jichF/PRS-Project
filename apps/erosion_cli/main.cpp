@@ -67,6 +67,8 @@ void printUsage()
         "  --evaporation K     udio vode koji ispari u sekundi (zadano 0.015, 0 = bez)\n"
         "  --damping F         prigušenje talasa [1/s]: usporava samo tok protiv nagiba\n"
         "                      (zadano 0 kao Mei; 1 smiri jezera, rijeke ostaju brze)\n"
+        "  --froude F          najveća brzina F*sqrt(g*d) za eroziju (zadano 0 = bez\n"
+        "                      ograničenja, kao Mei; 1 uklanja lažnu brzinu tankog sloja)\n"
         "  --source X Y R Q    izvor vode u (X, Y), poluprečnik R, Q po sekundi\n"
         "                      (može se ponoviti)\n"
         "\n"
@@ -204,6 +206,7 @@ int main(int argc, char** argv)
             else if (arg == "--rain")            { params.rainRate = std::stof(next()); }
             else if (arg == "--evaporation")     { params.evaporationRate = std::stof(next()); }
             else if (arg == "--damping")         { params.fluxDamping     = std::stof(next()); }
+            else if (arg == "--froude")          { params.maxFroude       = std::stof(next()); }
             else if (arg == "--source") {
                 WaterSource s;
                 s.x      = std::stoi(next());

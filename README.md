@@ -394,6 +394,22 @@ fBm 256², erozija + termalna. Rijeka: scenarij `river`, izvor 2,0, bez kiše, 1
 
 Uz 1,0 rijeka stiže jednako daleko i jednako brzo kao bez prigušenja, a jezero je mirno. Kod izvora je voda malo dublja nego u Mei-ju jer se više ne penje uz obale korita. Testovi: šahovski talas na ravnom bazenu nestaje, a front vode koja se sliva iz stuba ide jednako brzo kao bez prigušenja ([tests/test_step2_water.cpp](tests/test_step2_water.cpp)).
 
+### Ograničenje brzine (Froude)
+
+Ćelija s tankim slojem vode se u pipe modelu isprazni u jednom koraku, pa formula `u = ΔW / (l · d̄)` daje brzinu ≈ `l/dt` (**100** uz `l = 2`, `dt = 0,02`) za sloj od nekoliko centimetara. Kapacitet nošenja raste s brzinom, pa takav sloj kiše na padini odnese cijelo tlo za sekundu, a voda nosi sedimenta koliko pola svoje zapremine. Sav taj materijal završi u udolinama: na fBm 256² s kišom 0,01 i isparavanjem 0,2 je za 250 s na 12 % mape više od 2 m naslaga (najviše +16 m), pa se doline zatrpaju do ravne "plaže" koja izgleda kao da voda raste. `Kdmax` (faktor dubine) to samo ublažava.
+
+Zato je dodano ograničenje `|v| ≤ maxFroude · √(g · d̄)` ([src/PipeFlux.h](src/PipeFlux.h)): `√(g·d)` je brzina talasa u vodi dubine `d`, a prirodni tokovi rijetko idu brže od toga (Froudeov broj ~1). Ograničenje mijenja samo brzinu koju koriste erozija, SL transport i prikaz; **tok vode (fluks) ostaje isti**. `Params::maxFroude` je po defaultu 0 (bez ograničenja, bit-identično Mei-ju); CLI `--froude F`, C API `PrsErosionParams.maxFroude`; renderer koristi 1,0.
+
+Isti teren (tlo 1,0, termalna, prigušenje 1), 250 s:
+
+| | kiša 0,005, isp. 0,015: naslage > 2 m / najviše | kiša 0,01, isp. 0,2: naslage > 2 m / najviše | najveća brzina |
+|---|---|---|---|
+| bez ograničenja | 12,4 % / +15,2 | 12,2 % / +16,2 | 100 |
+| **Froude 1** | 6,0 % / +9,6 | 5,7 % / +10,4 | 4–5 |
+| Froude 2 | 6,5 % / +10,0 | 6,1 % / +10,8 | 7–9 |
+
+**Zašto se ne vidi potok između dva jezera.** Uz kišu 0,005 voda se sliva niz padine kao sloj tanji od 2 cm raširen po cijeloj padini (samo 1–5 % mape ima vodu dubine između 2 i 20 cm; ostalo je ili jezero ili tanje od 2 cm), pa ga prag prikaza (`Min visible depth`, 0,2) ne crta, a ni niži prag ne bi pokazao potok. Uz to Mei-jevo isparavanje je proporcionalno dubini (jezero od 10 m gubi 15 cm/s uz `Ke = 0,015`), pa jezero nikad ne napuni udolinu do preliva i ostaje zatvoreno. Isprobano je i ograničenje isparavanja (najviše `E` po sekundi, kao stvarno isparavanje po površini): jezera postaju veća i spajaju se (najveća skupina vode 10 % → 15–17 %), ali jasni potoci i dalje ne nastaju, a uz zatvorene rubove se mapa polako puni; zato nije zadržano. Pravi potok nastaje uz izvor vode (scenarij rijeke).
+
 ## Način rada
 
 Svaki korak se provjerava prije sljedećeg:
