@@ -375,6 +375,23 @@ fBm 256², kiša 0,005 i isparavanje 0,015 (kao u rendereru), 20 000 koraka; "iz
 
 Termalna erozija uklanja mrežu uskih kanala (a obruši i najstrmije padine početnog terena), uz cijenu oko 2× sporijeg koraka: ima 8 susjeda i dva dodatna prolaza.
 
+### Trenje u toku (prigušenje talasa)
+
+Mei-jev virtual pipe model **nema nikakvo prigušenje**: fluks se samo ubrzava razlikom visina, pa talasi u jezerima nikad ne zamru. Uz kišu bez isparavanja teren se puni i nastaju duboka jezera, i tada se pojavi povratna sprega: talasi daju lažnu brzinu u mirnoj vodi → ta brzina erodira i taloži dno → svaka promjena dna odmah pomjeri površinu (`h = b + d`) → novi talasi. Površina postaje nazubljena ("piramide" koje skakuću), i to sve više s vremenom. Manji `dt` ne pomaže (nije numerička nestabilnost koraka); bez erozije je voda mirna.
+
+Zato je dodano trenje: stari fluks se svaki korak pomnoži s `max(0, 1 − fluxDamping·dt)` prije dodavanja ubrzanja (linearno trenje o dno). `Params::fluxDamping` je po defaultu **0** (bit-identično Mei-ju, golden test isti); CLI `--damping F`, C API `PrsErosionParams.fluxDamping`; renderer koristi 0,5.
+
+fBm 256², kiša 0,01, **isparavanje 0**, erozija + termalna, 400 s; nazubljenost površine (prosjek `|h − prosjek 4 susjeda|`) u vodi dubljoj od 2:
+
+| trenje [1/s] | nazubljenost | brzina u jezeru | ukupna erozija |
+|---|---|---|---|
+| 0 (Mei) | **1,80** i raste | 0,50 | 100 % |
+| 0,25 | 0,001 | 0,09 | −9 % |
+| **0,5** | **0,001** | 0,08 | −15 % |
+| 1 | 0,001 | 0,06 | −23 % |
+
+Isti problem postoji i uz isparavanje 0,015 (nazubljenost 1,39, ali na manje dubokih ćelija), a trenje 0,5 ga i tu uklanja (0,006).
+
 ## Način rada
 
 Svaki korak se provjerava prije sljedećeg:

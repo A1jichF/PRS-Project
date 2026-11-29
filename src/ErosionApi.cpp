@@ -63,6 +63,7 @@ PrsErosionParams toC(const erosion::Params& p)
     c.dt                  = p.dt;
     c.gravity             = p.gravity;
     c.pipeArea            = p.pipeArea;
+    c.fluxDamping         = p.fluxDamping;
     c.rainRate            = p.rainRate;
     c.evaporationRate     = p.evaporationRate;
     c.minDepthForVelocity = p.minDepthForVelocity;
@@ -91,7 +92,7 @@ bool fromC(const PrsErosionParams& c, erosion::Params& out)
         setError("dt mora biti > 0");
         return false;
     }
-    const float nonNegative[] = {c.gravity, c.pipeArea, c.rainRate, c.evaporationRate,
+    const float nonNegative[] = {c.gravity, c.pipeArea, c.fluxDamping, c.rainRate, c.evaporationRate,
                                  c.minDepthForVelocity, c.sedimentCapacity,
                                  c.dissolvingRate, c.depositionRate, c.minTilt,
                                  c.maxErosionDepth, c.rockErodibility, c.thermalRate};
@@ -115,6 +116,7 @@ bool fromC(const PrsErosionParams& c, erosion::Params& out)
     p.dt                  = c.dt;
     p.gravity             = c.gravity;
     p.pipeArea            = c.pipeArea;
+    p.fluxDamping         = c.fluxDamping;
     p.rainRate            = c.rainRate;
     p.evaporationRate     = c.evaporationRate;
     p.minDepthForVelocity = c.minDepthForVelocity;

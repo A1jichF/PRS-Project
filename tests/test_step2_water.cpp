@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 using namespace erosion;
 
@@ -257,4 +258,43 @@ TEST(simulacija_broji_korake_i_vrijeme)
     CHECK(sim.timings().steps == 10);
     sim.resetTimings();
     CHECK(sim.timings().steps == 0);
+}
+
+TEST(trenje_smiruje_talase_i_cuva_vodu)
+{
+    // Ravan bazen, voda 2 m sa šahovskim poremećajem ±0,2 (talas na skali
+    // jedne ćelije, kao "piramide" u dubokom jezeru). Bez trenja ne zamre
+    // (Mei-jev model nema prigušenja); s trenjem se površina izravna.
+    auto run = [](float damping, double* water0, double* water1) {
+        Grid g(64, 64, 2.0f);
+        for (int y = 0; y < g.height; ++y)
+            for (int x = 0; x < g.width; ++x)
+                g.d[g.idx(x, y)] = 2.0f + ((x + y) % 2 ? 0.2f : -0.2f);
+        Params p;
+        p.evaporationRate = 0.0f;
+        p.erosionEnabled  = false;
+        p.fluxDamping     = damping;
+        Simulation sim(std::move(g), p);
+        *water0 = totalWater(sim.grid());
+        sim.run(1500); // 30 s
+        *water1 = totalWater(sim.grid());
+        // Nazubljenost: prosjek |d - prosjek 4 susjeda| (ravan teren: d = površina).
+        const Grid& r = sim.grid();
+        double s = 0.0;
+        for (int y = 1; y < r.height - 1; ++y)
+            for (int x = 1; x < r.width - 1; ++x) {
+                const std::size_t i = r.idx(x, y);
+                s += std::abs(r.d[i] - 0.25 * (r.d[i - 1] + r.d[i + 1] + r.d[i - 64] + r.d[i + 64]));
+            }
+        return s / (62.0 * 62.0);
+    };
+    double w0, w1, v0, v1;
+    const double calm  = run(0.5f, &v0, &v1);
+    const double waves = run(0.0f, &w0, &w1);
+    CHECK(waves > 0.01);          // bez trenja šahovski talas ostaje
+    CHECK(calm < 0.001 * waves);  // s trenjem površina ravna
+    CHECK_NEAR(v1, v0, 1e-5 * v0); // trenje ne mijenja količinu vode
+    CHECK_NEAR(w1, w0, 1e-5 * w0);
+    if (!(calm < 0.001 * waves))
+        std::fprintf(stderr, "  nazubljenost: s trenjem %g, bez %g\n", calm, waves);
 }

@@ -65,6 +65,8 @@ void printUsage()
         "                      guided[,N]\n"
         "  --rain R            kiša: visina vode po ćeliji u sekundi (zadano 0)\n"
         "  --evaporation K     udio vode koji ispari u sekundi (zadano 0.015, 0 = bez)\n"
+        "  --damping F         trenje u toku [1/s], prigušuje talase (zadano 0 kao Mei;\n"
+        "                      0.5 smiri duboka jezera i ukloni nazubljenu vodu)\n"
         "  --source X Y R Q    izvor vode u (X, Y), poluprečnik R, Q po sekundi\n"
         "                      (može se ponoviti)\n"
         "\n"
@@ -201,6 +203,7 @@ int main(int argc, char** argv)
             }
             else if (arg == "--rain")            { params.rainRate = std::stof(next()); }
             else if (arg == "--evaporation")     { params.evaporationRate = std::stof(next()); }
+            else if (arg == "--damping")         { params.fluxDamping     = std::stof(next()); }
             else if (arg == "--source") {
                 WaterSource s;
                 s.x      = std::stoi(next());

@@ -47,6 +47,9 @@ void computeFlux(Grid& g, const Params& p)
     const float  l        = g.cellSize;
     const float  cellArea = l * l;
     const float  k        = p.dt * p.pipeArea * p.gravity / l;
+    // Trenje (Params::fluxDamping): stari fluks se svaki korak smanji. Uz 0
+    // je keep tačno 1.0f, a x * 1.0f == x, pa je rezultat bit-identičan.
+    const float  keep     = std::max(0.0f, 1.0f - p.fluxDamping * p.dt);
     const float  dt       = p.dt;
     const float* b        = g.b.data();
     const float* d        = g.d.data();
@@ -62,10 +65,10 @@ void computeFlux(Grid& g, const Params& p)
 
             // Zatvoreni rubovi: prema van mreže nema cijevi.
             float l_ = 0.0f, r_ = 0.0f, t_ = 0.0f, b_ = 0.0f;
-            if (x > 0)     l_ = std::max(0.0f, fL[i] + k * (h - (b[i - 1] + d[i - 1])));
-            if (x < W - 1) r_ = std::max(0.0f, fR[i] + k * (h - (b[i + 1] + d[i + 1])));
-            if (y > 0)     t_ = std::max(0.0f, fT[i] + k * (h - (b[i - W] + d[i - W])));
-            if (y < H - 1) b_ = std::max(0.0f, fB[i] + k * (h - (b[i + W] + d[i + W])));
+            if (x > 0)     l_ = std::max(0.0f, fL[i] * keep + k * (h - (b[i - 1] + d[i - 1])));
+            if (x < W - 1) r_ = std::max(0.0f, fR[i] * keep + k * (h - (b[i + 1] + d[i + 1])));
+            if (y > 0)     t_ = std::max(0.0f, fT[i] * keep + k * (h - (b[i - W] + d[i - W])));
+            if (y < H - 1) b_ = std::max(0.0f, fB[i] * keep + k * (h - (b[i + W] + d[i + W])));
 
             // Ćelija ne smije poslati više vode nego što ima: Σf * dt <= d * l².
             // Napomena: dijeljenje samo kad je K < 1 (uslov "Σf*dt > d*l²") je

@@ -92,6 +92,7 @@ Params makeParams(const Case& c)
     p.rockErodibility   = c.bedrock ? 0.05f : 0.0f;
     p.erosionEnabled    = c.erosion;
     p.thermalEnabled    = c.thermal;
+    p.fluxDamping       = c.thermal ? 0.5f : 0.0f; // i trenje mora biti bit-identično
     p.talusAngleDeg     = 25.0f; // nisko, da odronjavanje sigurno radi na fBm terenu
     if (!c.water) {
         p.rainRate        = 0.0f;
