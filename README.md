@@ -41,7 +41,7 @@ C++20 i CMake. Teren je mreža `N × N` ćelija, a svaka ćelija čuva: visinu t
    4. erozija i depozicija (kapacitet nošenja sedimenta),
    5. transport sedimenta (semi-Lagrangian advekcija; zadano konzervativni transport kroz cijevi, vidi ispod),
    6. isparavanje,
-   7. (opcionalno) termalna erozija.
+   7. (opcionalno) termalna erozija: urađeno, `--thermal` (vidi "Termalna erozija" ispod).
 
    Ulaz: generisani teren (Perlin/fBm šum) ili DEM. Izlaz: heightmap kao PGM/PNG.
    Metrike: vrijeme po koraku, broj ažuriranih ćelija u sekundi (cells/s), očuvanje mase vode i materijala.
@@ -349,6 +349,31 @@ Stijena se zadaje funkcijama iz [Bedrock.h](include/erosion/Bedrock.h), poslije 
 Sa stijenom se korito ne mijenja. Tlo je odneseno do stijene samo na dva mjesta izvan korita: uz vanjsku obalu jedne krivine, gdje se voda prelijeva, i na ušću, odakle se taloži u jezeru. Bez stijene se ista rijeka usijeca duž cijelog toka.
 
 Ćelija čita i piše samo vlastito `r`, pa kernel erozije nema novih zavisnosti između ćelija (važno za OpenMP/SIMD).
+
+### Termalna erozija (odronjavanje)
+
+Hidraulička erozija sama pravi **uske, duboke kanale** širine 1–3 ćelije: gdje voda malo više teče, više erodira, pa tu teče još više, a ništa ne obrušava strme stranice kanala. Model vode uz to šalje vodu samo prema 4 susjeda, pa se kanali lako "zaključaju" u kolone mreže. Zato je dodana termalna erozija (Musgrave et al. 1989; Olsen 2004): gdje je nagib prema nekom od **8 susjeda** veći od ugla talusa, dio tla sklizne niže.
+
+```
+višak prema susjedu k:   e_k = max(0, (b − b_k) − dist_k · tan(talus))      dist_k = l ili l·√2
+odneseno iz ćelije:      min(tlo, Kt·dt · max_k e_k / 2)                    tlo = b − stijena
+raspodjela susjedima:    proporcionalno e_k
+```
+
+- Dva prolaza (udio po jedinici viška, pa gather), kao konzervativni transport: nema konflikta pisanja, materijal se čuva, a OpenMP verzije su bit-identične (`omp-fused` dobija prolaze D1 i D2 u istoj regiji). Formula je samo na jednom mjestu: [src/ThermalCell.h](src/ThermalCell.h).
+- Klizi samo tlo iznad stijene; gola stijena ostaje (stalna korita i litice).
+- Parametri: `Params::thermalEnabled` (zadano **isključeno**, da golden test i `T_seq` ostanu isti), `talusAngleDeg = 33°`, `thermalRate = 1/s`. CLI: `--thermal`, `--talus DEG`, `--thermal-rate K`; C API (verzija 3): polja `thermalEnabled`, `talusAngleDeg`, `thermalRate`. Renderer je uključuje.
+
+fBm 256², kiša 0,005 i isparavanje 0,015 (kao u rendereru), 20 000 koraka; "izbrazdanost" je prosječan |Laplacian| terena (zakrivljenost na razmaku jedne ćelije), poređen s početnim terenom:
+
+| | izbrazdanost | najdublji usjek | ms/korak (`omp-fused`, 8 niti) |
+|---|---|---|---|
+| bez stijene | **+389 %** | −34,4 | 0,49 |
+| bez stijene + termalna | −59 % | −20,2 | 0,88 |
+| tlo 1,0 iznad stijene | +50 % | −1,0 | 0,56 |
+| tlo 1,0 + termalna | **+4,5 %** | −1,0 | 1,16 |
+
+Termalna erozija uklanja mrežu uskih kanala (a obruši i najstrmije padine početnog terena), uz cijenu oko 2× sporijeg koraka: ima 8 susjeda i dva dodatna prolaza.
 
 ## Način rada
 

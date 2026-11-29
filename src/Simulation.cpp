@@ -27,16 +27,17 @@ struct KernelSet {
     decltype(&seq::erodeDeposit)           erodeDeposit;
     decltype(&seq::advectSediment)         advectSediment;
     decltype(&seq::evaporate)              evaporate;
+    decltype(&seq::thermalErosion)         thermalErosion;
 };
 
 constexpr KernelSet kSeqKernels{
     &seq::addWater, &seq::computeFlux, &seq::transportSedimentFlux, &seq::updateWaterAndVelocity,
-    &seq::erodeDeposit, &seq::advectSediment, &seq::evaporate,
+    &seq::erodeDeposit, &seq::advectSediment, &seq::evaporate, &seq::thermalErosion,
 };
 
 constexpr KernelSet kOmpKernels{
     &omp::addWater, &omp::computeFlux, &omp::transportSedimentFlux, &omp::updateWaterAndVelocity,
-    &omp::erodeDeposit, &omp::advectSediment, &omp::evaporate,
+    &omp::erodeDeposit, &omp::advectSediment, &omp::evaporate, &omp::thermalErosion,
 };
 
 } // namespace
@@ -121,6 +122,13 @@ void Simulation::step()
     const auto t6 = Clock::now();
     k.evaporate(m_grid, m_params);
     const auto t7 = Clock::now();
+    // Termalna erozija: dira samo teren, pa redoslijed prema SL transportu i
+    // isparavanju (sediment, voda) ne utiče na rezultat. Bafer udjela
+    // (m_rateScratch) je ovdje slobodan: transport je već gotov.
+    if (m_params.thermalEnabled)
+        k.thermalErosion(m_grid, m_params, m_bScratch, m_rateScratch);
+    const auto t8 = Clock::now();
+    m_timings.thermal += msSince(t7, t8);
 
     m_timings.evaporate += msSince(t6, t7);
     m_timings.addWater += msSince(t0, t1);

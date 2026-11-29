@@ -13,7 +13,8 @@ namespace erosion {
 ///
 /// Uz Backend::OmpFused faze su spojene: `flux` je fluks + udio sedimenta,
 /// `water` je transport + voda + erozija + isparavanje zajedno, a erosion i
-/// evaporate ostaju 0 (advect je i dalje SL transport). total() je tačan.
+/// evaporate ostaju 0 (advect je i dalje SL transport), a termalna erozija je
+/// u `water` (prolaz D je u istoj regiji). total() je tačan.
 struct PhaseTimings {
     double addWater = 0.0;
     double flux     = 0.0;
@@ -21,11 +22,12 @@ struct PhaseTimings {
     double erosion  = 0.0;
     double advect   = 0.0;
     double evaporate = 0.0;
+    double thermal  = 0.0; ///< termalna erozija (uz Params::thermalEnabled)
     long   steps    = 0;
 
     [[nodiscard]] double total() const
     {
-        return addWater + flux + water + erosion + advect + evaporate;
+        return addWater + flux + water + erosion + advect + evaporate + thermal;
     }
 };
 

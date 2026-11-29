@@ -46,6 +46,7 @@ void stepWith(Impl impl, Grid& g, const Params& p, const std::vector<WaterSource
         if (p.erosionEnabled) seq::erodeDeposit(g, p, bScratch);
         if (sl) seq::advectSediment(g, p, sScratch);
         seq::evaporate(g, p);
+        if (p.thermalEnabled) seq::thermalErosion(g, p, bScratch, rateScratch);
     } else {
         omp::addWater(g, p, sources);
         omp::computeFlux(g, p);
@@ -54,6 +55,7 @@ void stepWith(Impl impl, Grid& g, const Params& p, const std::vector<WaterSource
         if (p.erosionEnabled) omp::erodeDeposit(g, p, bScratch);
         if (sl) omp::advectSediment(g, p, sScratch);
         omp::evaporate(g, p);
+        if (p.thermalEnabled) omp::thermalErosion(g, p, bScratch, rateScratch);
     }
 }
 
@@ -64,6 +66,7 @@ struct Case {
     bool              bedrock;
     bool              erosion = true;  ///< false: samo voda
     bool              water   = true;  ///< false: bez kiše, izvora i isparavanja
+    bool              thermal = false; ///< termalna erozija (odronjavanje)
 };
 
 Grid makeGrid(const Case& c)
@@ -88,6 +91,8 @@ Params makeParams(const Case& c)
     p.sedimentTransport = c.transport;
     p.rockErodibility   = c.bedrock ? 0.05f : 0.0f;
     p.erosionEnabled    = c.erosion;
+    p.thermalEnabled    = c.thermal;
+    p.talusAngleDeg     = 25.0f; // nisko, da odronjavanje sigurno radi na fBm terenu
     if (!c.water) {
         p.rainRate        = 0.0f;
         p.evaporationRate = 0.0f;
@@ -199,6 +204,15 @@ TEST(omp_bit_identican_bez_erozije_i_bez_vode)
     checkCase({48, 40, SedimentTransport::Flux, false, false, true}, 60);
     checkCase({48, 40, SedimentTransport::Flux, true, true, false}, 60);
     checkCase({48, 40, SedimentTransport::SemiLagrangian, false, true, false}, 60);
+}
+
+TEST(omp_bit_identican_termalna_erozija)
+{
+    // Sve kombinacije bafera u spojenom koraku: erozija + termalna, samo
+    // termalna (bez erozije), sa stijenom, SL transport, neparne dimenzije.
+    checkCase({64, 48, SedimentTransport::Flux, true, true, true, true}, 60);
+    checkCase({48, 40, SedimentTransport::Flux, false, false, true, true}, 40);
+    checkCase({37, 29, SedimentTransport::SemiLagrangian, false, true, true, true}, 40);
 }
 
 TEST(omp_bit_identican_jedan_red_i_kolona)

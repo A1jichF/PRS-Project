@@ -84,6 +84,9 @@ void printUsage()
         "  --ks K              brzina erozije [1/s] (zadano 0.5)\n"
         "  --kd K              brzina depozicije [1/s] (zadano 1.0)\n"
         "  --kdmax D           dubina do koje raste kapacitet, Šťava 2008 (zadano 0.5)\n"
+        "  --thermal           uključi termalnu eroziju (odronjavanje strmog tla)\n"
+        "  --talus DEG         ugao talusa u stepenima (zadano 33; uključuje --thermal)\n"
+        "  --thermal-rate K    brzina odronjavanja [1/s] (zadano 1; uključuje --thermal)\n"
         "  --transport T       transport sedimenta: flux (zadano, čuva masu)\n"
         "                      ili sl (Mei et al., semi-Lagrangian, gubi masu)\n"
         "\n"
@@ -217,6 +220,9 @@ int main(int argc, char** argv)
             else if (arg == "--ks")              { params.dissolvingRate   = std::stof(next()); }
             else if (arg == "--kd")              { params.depositionRate   = std::stof(next()); }
             else if (arg == "--kdmax")           { params.maxErosionDepth  = std::stof(next()); }
+            else if (arg == "--thermal")         { params.thermalEnabled = true; }
+            else if (arg == "--talus")           { params.talusAngleDeg = std::stof(next()); params.thermalEnabled = true; }
+            else if (arg == "--thermal-rate")    { params.thermalRate   = std::stof(next()); params.thermalEnabled = true; }
             else if (arg == "--transport") {
                 const std::string_view t = next();
                 if (t == "flux")    params.sedimentTransport = SedimentTransport::Flux;
@@ -357,6 +363,12 @@ int main(int argc, char** argv)
             std::printf("  transport sed. %.4f ms/korak (%s)\n", t.advect / static_cast<double>(t.steps),
                         params.sedimentTransport == SedimentTransport::Flux ? "flux" : "semi-Lagrangian");
             std::printf("  isparavanje    %.4f ms/korak\n", t.evaporate / static_cast<double>(t.steps));
+            if (params.thermalEnabled && backend == Backend::OmpFused)
+                std::printf("  termalna eroz. uračunata u 'voda + brzina' (spojeni korak, talus %.1f°)\n",
+                            static_cast<double>(params.talusAngleDeg));
+            else if (params.thermalEnabled)
+                std::printf("  termalna eroz. %.4f ms/korak (talus %.1f°)\n",
+                            t.thermal / static_cast<double>(t.steps), static_cast<double>(params.talusAngleDeg));
 
             if (!csvPath.empty()) {
                 bool needHeader = true;
@@ -374,7 +386,7 @@ int main(int argc, char** argv)
                 std::fprintf(csv, "%s,%d,%d,%ld,%.6f,%.3f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n",
                              csvTag.c_str(), g.width, g.height, t.steps, msPerStep, mcells,
                              t.addWater / n, t.flux / n, t.advect / n, t.water / n,
-                             t.erosion / n, t.evaporate / n);
+                             (t.erosion + t.thermal) / n, t.evaporate / n); // erosion = + termalna
                 std::fclose(csv);
             }
         }

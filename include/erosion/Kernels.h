@@ -98,6 +98,13 @@ void transportSedimentFlux(Grid& g, const Params& p, Field& sNext, Field& rate);
 /// fazu 4 (kapacitet C pada s brzinom i dubinom).
 void evaporate(Grid& g, const Params& p);
 
+/// Faza 7 (uz Params::thermalEnabled): termalna erozija (odronjavanje).
+/// Tlo strmije od ugla talusa klizi prema nižim od 8 susjeda; formula i
+/// obrazloženje u src/ThermalCell.h. Stijena (Grid::r) se ne pomjera.
+/// Double-buffering kao erodeDeposit (`bNext`), `factor` je pomoćni bafer;
+/// oba veličine g.cellCount().
+void thermalErosion(Grid& g, const Params& p, Field& bNext, Field& factor);
+
 } // namespace seq
 
 /// OpenMP verzija (src/KernelsOmp.cpp): isti potpisi i ista matematika po
@@ -114,12 +121,13 @@ void erodeDeposit(Grid& g, const Params& p, Field& bNext);
 void advectSediment(Grid& g, const Params& p, Field& sNext);
 void transportSedimentFlux(Grid& g, const Params& p, Field& sNext, Field& rate);
 void evaporate(Grid& g, const Params& p);
+void thermalErosion(Grid& g, const Params& p, Field& bNext, Field& factor);
 
 /// Vrijeme po prolazu spojenog koraka [ms], sabira se preko poziva.
 struct FusedTimes {
     double addWater = 0.0; ///< A: kiša + izvori
     double flux     = 0.0; ///< B: fluks + udio sedimenta
-    double combined = 0.0; ///< C: transport + voda + erozija + isparavanje
+    double combined = 0.0; ///< C: transport + voda + erozija + isparavanje (+ D: termalna erozija)
     double advect   = 0.0; ///< SL transport (samo uz SedimentTransport::SemiLagrangian)
 };
 

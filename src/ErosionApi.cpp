@@ -76,6 +76,9 @@ PrsErosionParams toC(const erosion::Params& p)
                                 ? PRS_TRANSPORT_FLUX
                                 : PRS_TRANSPORT_SEMI_LAGRANGIAN;
     c.rockErodibility     = p.rockErodibility;
+    c.thermalEnabled      = p.thermalEnabled ? 1 : 0;
+    c.talusAngleDeg       = p.talusAngleDeg;
+    c.thermalRate         = p.thermalRate;
     return c;
 }
 
@@ -91,12 +94,16 @@ bool fromC(const PrsErosionParams& c, erosion::Params& out)
     const float nonNegative[] = {c.gravity, c.pipeArea, c.rainRate, c.evaporationRate,
                                  c.minDepthForVelocity, c.sedimentCapacity,
                                  c.dissolvingRate, c.depositionRate, c.minTilt,
-                                 c.maxErosionDepth, c.rockErodibility};
+                                 c.maxErosionDepth, c.rockErodibility, c.thermalRate};
     for (float v : nonNegative) {
         if (!finite(v) || v < 0.0f) {
             setError("parametri moraju biti konačni i >= 0");
             return false;
         }
+    }
+    if (!finite(c.talusAngleDeg) || c.talusAngleDeg <= 0.0f || c.talusAngleDeg >= 90.0f) {
+        setError("talusAngleDeg mora biti između 0 i 90");
+        return false;
     }
     if (c.sedimentTransport != PRS_TRANSPORT_FLUX &&
         c.sedimentTransport != PRS_TRANSPORT_SEMI_LAGRANGIAN) {
@@ -121,6 +128,9 @@ bool fromC(const PrsErosionParams& c, erosion::Params& out)
                                 ? erosion::SedimentTransport::Flux
                                 : erosion::SedimentTransport::SemiLagrangian;
     p.rockErodibility     = c.rockErodibility;
+    p.thermalEnabled      = c.thermalEnabled != 0;
+    p.talusAngleDeg       = c.talusAngleDeg;
+    p.thermalRate         = c.thermalRate;
     out = p;
     return true;
 }

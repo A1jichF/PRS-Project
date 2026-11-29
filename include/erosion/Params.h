@@ -65,9 +65,18 @@ struct Params {
     // ── Transport sedimenta (korak 5) ────────────────────────────────────────
     SedimentTransport sedimentTransport = SedimentTransport::Flux;
 
-    // ── Termalna erozija (opcionalno) ────────────────────────────────────────
-    float talusAngleDeg = 38.0f; ///< Ugao talusa
-    float thermalRate   = 0.15f; ///< Udio viška materijala koji se prebaci po koraku
+    // ── Termalna erozija (odronjavanje) ──────────────────────────────────────
+    // Gdje je nagib prema nekom od 8 susjeda veći od ugla talusa, dio tla
+    // sklizne niže (Musgrave et al. 1989; Olsen 2004):
+    //   višak prema susjedu k:  e_k = max(0, (b - b_k) - dist_k * tan(talus))
+    //   odneseno iz ćelije:     min(tlo, Kt*dt * max_k(e_k) / 2)
+    //   raspodjela susjedima:   proporcionalno e_k
+    // Klizi samo tlo iznad stijene (b - r); stijena ostaje. Masa se čuva.
+    // Isključeno po defaultu, da referentni rezultati (golden test, T_seq)
+    // ostanu isti; renderer je uključuje.
+    bool  thermalEnabled = false;
+    float talusAngleDeg  = 33.0f; ///< Ugao talusa [°]: strmije od ovoga se obrušava (tipično 30–35° za tlo)
+    float thermalRate    = 1.0f;  ///< Kt [1/s]: koliko brzo se višak obrušava (× dt, najviše 1)
 };
 
 /// Parametri za pravljenje terena (ne utiču na samu simulaciju).

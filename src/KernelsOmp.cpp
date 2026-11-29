@@ -1,6 +1,7 @@
 #include "erosion/Grid.h"
 #include "erosion/Kernels.h"
 #include "erosion/Params.h"
+#include "ThermalCell.h"
 
 #include <algorithm>
 #include <chrono>
@@ -351,6 +352,34 @@ void evaporate(Grid& g, const Params& p)
     }
 }
 
+void thermalErosion(Grid& g, const Params& p, Field& bNext, Field& factorField)
+{
+    const thermal::Consts c = thermal::makeConsts(g.width, g.height, g.cellSize, p.talusAngleDeg,
+                                                  p.thermalRate, p.dt);
+    const int    W      = g.width;
+    const int    H      = g.height;
+    const float* b      = g.b.data();
+    const float* rock   = g.r.data();
+    float*       factor = factorField.data();
+    float*       bn     = bNext.data();
+
+    // Prolaz 2 čita factor SUSJEDA: implicitna barijera između petlji.
+#pragma omp parallel
+    {
+#pragma omp for schedule(runtime)
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                factor[g.idx(x, y)] = thermal::factorAt(b, rock, x, y, c);
+
+#pragma omp for schedule(runtime)
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                bn[g.idx(x, y)] = thermal::newHeightAt(b, rock, factor, x, y, c);
+    }
+
+    std::swap(g.b, bNext);
+}
+
 // ── Spojeni korak ───────────────────────────────────────────────────────────
 //
 // Zašto: mjerenje (bench/results/omp.csv, micro_limits.txt) je pokazalo dvije
@@ -360,7 +389,8 @@ void evaporate(Grid& g, const Params& p)
 //   2. RAM (~16 GB/s) zasiti već jedna nit, pa na velikim mrežama vrijeme
 //      određuje broj prolazaka kroz memoriju, a ne broj niti.
 //
-// Zato jedna paralelna regija i samo 3 prolaza kroz mrežu, s 2 barijere:
+// Zato jedna paralelna regija i samo 3 prolaza kroz mrežu, s 2 barijere
+// (uz termalnu eroziju još 2 prolaza, D1 i D2, i 2 barijere):
 //   A. voda: kiša + izvori, red po red      (fluks treba d SUSJEDA poslije kiše)
 //      -- barijera --
 //   B. fluks + udio sedimenta r po ćeliji   (r zavisi samo od vlastitog fluksa i d1)
@@ -430,6 +460,14 @@ void stepFused(Grid& g, const Params& p, std::span<const WaterSource> sources, F
     const float invMaxDepth = p.maxErosionDepth > 0.0f ? 1.0f / p.maxErosionDepth : 0.0f;
     const float rockK       = std::clamp(p.rockErodibility, 0.0f, 1.0f);
     const bool  evaporate   = p.evaporationRate != 0.0f;
+
+    // D: termalna erozija (odronjavanje), poslije erozije. Čita teren
+    // SUSJEDA poslije C, pa ide iza barijere; factor koristi bafer rate
+    // (u C je pročitan do kraja). Teren poslije C je u bNext (uz eroziju)
+    // ili u b; D piše u drugi od ta dva bafera.
+    const bool thermalOn = p.thermalEnabled;
+    const thermal::Consts tc =
+        thermal::makeConsts(W, H, l, p.talusAngleDeg, p.thermalRate, p.dt);
     const float evapFactor  = std::max(0.0f, 1.0f - p.evaporationRate * p.dt);
     const float invOneL     = 1.0f / (1.0f * l);
     const float invTwoL     = 1.0f / (2.0f * l);
@@ -613,9 +651,27 @@ void stepFused(Grid& g, const Params& p, std::span<const WaterSource> sources, F
                     s[i] = sCur;       // bez transporta: samo vlastita ćelija
             }
         }
+        // <- implicitna barijera
+
+        // ── D: termalna erozija ─────────────────────────────────────────────
+        if (thermalOn) {
+            const float* cur = erosion ? bn : b; // teren poslije C
+            float*       dst = erosion ? b : bn; // stari b više niko ne čita
+#pragma omp for schedule(runtime)
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                    rate[g.idx(x, y)] = thermal::factorAt(cur, rock, x, y, tc);
+            // <- implicitna barijera (D2 čita factor susjeda)
+#pragma omp for schedule(runtime)
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                    dst[g.idx(x, y)] = thermal::newHeightAt(cur, rock, rate, x, y, tc);
+        }
         // <- implicitna barijera + kraj regije
     }
-    if (erosion)
+    // Konačni teren je u bNext ako ga je napisao tačno jedan od C (erozija)
+    // i D (termalna erozija); ako oba, D ga je vratio u b.
+    if (erosion != thermalOn)
         std::swap(g.b, bNext);
     if (fluxTrans)
         std::swap(g.s, sNext);

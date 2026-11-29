@@ -1,6 +1,7 @@
 #include "erosion/Grid.h"
 #include "erosion/Kernels.h"
 #include "erosion/Params.h"
+#include "ThermalCell.h"
 
 #include <algorithm>
 #include <cmath>
@@ -321,6 +322,28 @@ void evaporate(Grid& g, const Params& p)
     const float factor = std::max(0.0f, 1.0f - p.evaporationRate * p.dt);
     for (float& d : g.d)
         d *= factor;
+}
+
+void thermalErosion(Grid& g, const Params& p, Field& bNext, Field& factorField)
+{
+    const thermal::Consts c = thermal::makeConsts(g.width, g.height, g.cellSize, p.talusAngleDeg,
+                                                  p.thermalRate, p.dt);
+    const float* b      = g.b.data();
+    const float* rock   = g.r.data();
+    float*       factor = factorField.data();
+    float*       bn     = bNext.data();
+
+    // Prolaz 1: koliko svaka ćelija šalje (po jedinici viška nagiba).
+    for (int y = 0; y < g.height; ++y)
+        for (int x = 0; x < g.width; ++x)
+            factor[g.idx(x, y)] = thermal::factorAt(b, rock, x, y, c);
+
+    // Prolaz 2: ono što ostane + ono što susjedi pošalju (gather).
+    for (int y = 0; y < g.height; ++y)
+        for (int x = 0; x < g.width; ++x)
+            bn[g.idx(x, y)] = thermal::newHeightAt(b, rock, factor, x, y, c);
+
+    std::swap(g.b, bNext);
 }
 
 } // namespace erosion::seq
