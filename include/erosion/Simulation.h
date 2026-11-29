@@ -24,6 +24,13 @@ struct PhaseTimings {
     }
 };
 
+/// Koja implementacija kernela se koristi u step(). Rezultat je bit-identičan
+/// (tests/test_omp.cpp), razlikuje se samo brzina.
+enum class Backend {
+    Seq, ///< erosion::seq, jedna nit (referentna verzija, zadano)
+    Omp, ///< erosion::omp, OpenMP po redovima mreže
+};
+
 /// Vodi simulaciju: drži stanje mreže, parametre i izvore vode, i redom
 /// poziva kernele za svaki korak.
 ///
@@ -61,6 +68,18 @@ public:
 
     void resetTimings() { m_timings = {}; }
 
+    void                  setBackend(Backend backend) { m_backend = backend; }
+    [[nodiscard]] Backend backend() const { return m_backend; }
+
+    /// Broj niti za Backend::Omp; postavlja se na početku svakog koraka
+    /// (omp_set_num_threads važi za nit koja poziva step). 0 = zadano
+    /// (OMP_NUM_THREADS ili svi logički procesori). Za Backend::Seq nema uticaja.
+    void              setThreads(int n) { m_threads = n > 0 ? n : 0; }
+    [[nodiscard]] int threads() const { return m_threads; }
+
+    /// Koliko niti step() stvarno koristi: 1 za Seq, inače m_threads ili zadano.
+    [[nodiscard]] int effectiveThreads() const;
+
 private:
     void allocateScratch();
 
@@ -73,6 +92,8 @@ private:
     PhaseTimings             m_timings;
     long                     m_stepCount = 0;
     double                   m_time      = 0.0; ///< Simulirano vrijeme [s]
+    Backend                  m_backend   = Backend::Seq;
+    int                      m_threads   = 0; ///< 0 = zadani broj niti
 };
 
 } // namespace erosion

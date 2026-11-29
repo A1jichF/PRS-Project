@@ -57,6 +57,9 @@ void printUsage()
         "Simulacija:\n"
         "  --steps N           broj koraka (zadano 0: samo početno stanje)\n"
         "  --dt T              vremenski korak (zadano 0.02)\n"
+        "  --backend B         seq (zadano, referentna) ili omp (OpenMP)\n"
+        "  --threads N         broj niti za omp (zadano OMP_NUM_THREADS ili svi\n"
+        "                      logički procesori); bez --backend uključuje omp\n"
         "  --rain R            kiša: visina vode po ćeliji u sekundi (zadano 0)\n"
         "  --evaporation K     udio vode koji ispari u sekundi (zadano 0.015, 0 = bez)\n"
         "  --source X Y R Q    izvor vode u (X, Y), poluprečnik R, Q po sekundi\n"
@@ -93,7 +96,7 @@ void printUsage()
         "  --8bit              8-bitni PGM (zadano 16-bitni)\n"
         "  --csv file.csv      dopiši red s mjerenjem (ms/korak po fazama); zaglavlje\n"
         "                      se upisuje ako fajl ne postoji\n"
-        "  --tag T             oznaka u CSV redu (npr. seq, omp8), zadano seq\n"
+        "  --tag T             oznaka u CSV redu; zadano seq ili omp<N> (N = broj niti)\n"
         "  --help");
 }
 
@@ -139,7 +142,10 @@ int main(int argc, char** argv)
     float       rockLevel  = kUnset;
     bool        noBedrock  = false;
     std::string csvPath;
-    std::string csvTag = "seq";
+    std::string csvTag;
+    bool        backendGiven = false;
+    Backend     backend      = Backend::Seq;
+    int         threads      = 0;
     std::string snapshotPrefix = "water";
     int         snapshotEvery  = 0;
     bool        bits16         = true;
@@ -171,6 +177,18 @@ int main(int argc, char** argv)
             else if (arg == "--level")           { level = std::stof(next()); }
             else if (arg == "--steps")           { steps = std::stoi(next()); }
             else if (arg == "--dt")              { params.dt = std::stof(next()); }
+            else if (arg == "--backend") {
+                const std::string_view b = next();
+                if (b == "seq")      backend = Backend::Seq;
+                else if (b == "omp") backend = Backend::Omp;
+                else throw std::invalid_argument("nepoznat backend: " + std::string(b) + " (seq ili omp)");
+                backendGiven = true;
+            }
+            else if (arg == "--threads") {
+                threads = std::stoi(next());
+                if (threads < 1)
+                    throw std::invalid_argument("--threads mora biti >= 1");
+            }
             else if (arg == "--rain")            { params.rainRate = std::stof(next()); }
             else if (arg == "--evaporation")     { params.evaporationRate = std::stof(next()); }
             else if (arg == "--source") {
@@ -265,15 +283,24 @@ int main(int argc, char** argv)
         Simulation sim(std::move(grid), params);
         for (const WaterSource& s : sources)
             sim.addSource(s);
+        if (threads > 0 && !backendGiven)
+            backend = Backend::Omp;
+        if (backend == Backend::Omp && !parallel::openmpEnabled())
+            throw std::runtime_error("--backend omp: program je preveden bez OpenMP-a");
+        sim.setBackend(backend);
+        sim.setThreads(threads);
+        if (csvTag.empty())
+            csvTag = backend == Backend::Seq ? std::string("seq")
+                                             : "omp" + std::to_string(sim.effectiveThreads());
 
         std::printf("Mreža:          %d x %d (%zu ćelija), cellSize = %.3f\n",
                     sim.grid().width, sim.grid().height, sim.grid().cellCount(), sim.grid().cellSize);
         std::printf("Koraci:         %d x dt = %.4f s\n", steps, static_cast<double>(params.dt));
-        if (parallel::openmpEnabled())
-            std::printf("OpenMP:         %d (do %d niti, %d logičkih procesora)\n",
-                        parallel::openmpVersion(), parallel::maxThreads(), parallel::numProcs());
+        if (backend == Backend::Seq)
+            std::printf("Backend:        seq (1 nit)\n");
         else
-            std::printf("OpenMP:         isključen\n");
+            std::printf("Backend:        omp, %d niti (OpenMP %d, %d logičkih procesora)\n",
+                        sim.effectiveThreads(), parallel::openmpVersion(), parallel::numProcs());
 
         // ── Simulacija ───────────────────────────────────────────────────────
         float maxCfl = 0.0f;

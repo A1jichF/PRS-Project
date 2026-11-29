@@ -371,3 +371,63 @@ TEST(capi_rijeka_bit_identicna_statickoj_biblioteci)
     CHECK(prs_erosion_setup_river(sim, nullptr) == 1);
     prs_erosion_destroy(sim);
 }
+
+TEST(capi_niti_bit_identicno_sekvencijalnoj)
+{
+    // Ista simulacija kao gore, ali DLL radi s OpenMP-om (4 niti i zadano).
+    Grid g = fbmGrid(96);
+
+    Params p;
+    p.rainRate = 0.01f;
+    Simulation ref(g, p);
+    ref.addSource(WaterSource{30, 40, 4.0f, 2.0f});
+    ref.run(200);
+    const Grid& r = ref.grid();
+
+    for (int threads : {4, 0}) {
+        PrsErosionParams cp;
+        prs_erosion_default_params(&cp);
+        cp.rainRate = 0.01f;
+        PrsErosion* sim = prs_erosion_create(g.width, g.height, g.cellSize, g.b.data(), &cp);
+        CHECK(sim != nullptr);
+        if (!sim)
+            return;
+        CHECK(prs_erosion_get_threads(sim) == 1); // zadano: sekvencijalno
+        CHECK(prs_erosion_set_threads(sim, threads) == 1);
+        CHECK(prs_erosion_add_source(sim, 30, 40, 4.0f, 2.0f) == 1);
+        prs_erosion_step(sim, 200);
+
+        CHECK(maxDiff(prs_erosion_terrain(sim), r.b) == 0.0f);
+        CHECK(maxDiff(prs_erosion_water(sim), r.d) == 0.0f);
+        CHECK(maxDiff(prs_erosion_sediment(sim), r.s) == 0.0f);
+        CHECK(maxDiff(prs_erosion_velocity_x(sim), r.u) == 0.0f);
+        CHECK(maxDiff(prs_erosion_velocity_y(sim), r.v) == 0.0f);
+        prs_erosion_destroy(sim);
+    }
+}
+
+TEST(capi_niti_postavka_i_reset)
+{
+    CHECK(prs_erosion_max_threads() >= 1);
+    CHECK(prs_erosion_set_threads(nullptr, 4) == 0);
+    CHECK(prs_erosion_get_threads(nullptr) == 0);
+
+    PrsErosion* sim = prs_erosion_create(16, 16, 1.0f, nullptr, nullptr);
+    CHECK(sim != nullptr);
+    if (!sim)
+        return;
+#ifdef PRS_HAS_OPENMP
+    CHECK(prs_erosion_set_threads(sim, 3) == 1);
+    CHECK(prs_erosion_get_threads(sim) == 3);
+    // Postavka preživi reset i scenarij rijeke (oba prave novu simulaciju).
+    CHECK(prs_erosion_reset(sim, nullptr) == 1);
+    CHECK(prs_erosion_get_threads(sim) == 3);
+    CHECK(prs_erosion_setup_river(sim, nullptr) == 1);
+    CHECK(prs_erosion_get_threads(sim) == 3);
+    CHECK(prs_erosion_set_threads(sim, 0) == 1);
+    CHECK(prs_erosion_get_threads(sim) == prs_erosion_max_threads());
+#endif
+    CHECK(prs_erosion_set_threads(sim, 1) == 1);
+    CHECK(prs_erosion_get_threads(sim) == 1);
+    prs_erosion_destroy(sim);
+}

@@ -19,6 +19,10 @@ namespace erosion::parallel {
 /// Broj logičkih procesora koje OpenMP vidi (omp_get_num_procs).
 [[nodiscard]] int numProcs();
 
+/// Zadani broj niti: OMP_NUM_THREADS ako je zadan, inače broj logičkih
+/// procesora (vrijednost na početku programa, prije ijednog setThreads).
+[[nodiscard]] int defaultThreads();
+
 /// Postavlja broj niti za sljedeće paralelne regije (omp_set_num_threads).
 /// n <= 0 vraća na zadano (OMP_NUM_THREADS ili broj logičkih procesora).
 void setThreads(int n);

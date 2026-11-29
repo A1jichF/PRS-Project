@@ -10,6 +10,7 @@
 #include "erosion/Bedrock.h"
 #include "erosion/Diagnostics.h"
 #include "erosion/Grid.h"
+#include "erosion/Parallel.h"
 #include "erosion/Params.h"
 #include "erosion/Scenarios.h"
 #include "erosion/Simulation.h"
@@ -32,6 +33,21 @@ thread_local std::string tLastError;
 
 void setError(std::string msg) { tLastError = std::move(msg); }
 void clearError() { tLastError.clear(); }
+
+/// Značenje `threads` iz prs_erosion_set_threads: 1 = seq, > 1 = omp s n niti,
+/// <= 0 = omp sa zadanim brojem niti.
+void applyThreads(erosion::Simulation& s, int threads)
+{
+    s.setBackend(threads == 1 ? erosion::Backend::Seq : erosion::Backend::Omp);
+    s.setThreads(threads > 1 ? threads : 0);
+}
+
+/// reset i setup_river prave novu Simulation; izbor niti mora preći na nju.
+void copyExecution(const erosion::Simulation& from, erosion::Simulation& to)
+{
+    to.setBackend(from.backend());
+    to.setThreads(from.threads());
+}
 
 PrsErosionParams toC(const erosion::Params& p)
 {
@@ -167,6 +183,7 @@ int prs_erosion_reset(PrsErosion* sim, const float* terrain)
             makeGrid(old.width, old.height, old.cellSize, terrain), sim->sim->params());
         for (const erosion::WaterSource& src : sim->sim->sources())
             fresh->addSource(src);
+        copyExecution(*sim->sim, *fresh);
         sim->sim        = std::move(fresh);
         sim->lastStepMs = 0.0;
         return 1;
@@ -291,6 +308,7 @@ int prs_erosion_setup_river(PrsErosion* sim, const PrsRiverSettings* settings)
         const erosion::WaterSource source = erosion::setupRiverValley(g, river);
         auto fresh = std::make_unique<erosion::Simulation>(std::move(g), sim->sim->params());
         fresh->addSource(source);
+        copyExecution(*sim->sim, *fresh);
         sim->sim        = std::move(fresh);
         sim->lastStepMs = 0.0;
         return 1;
@@ -301,6 +319,24 @@ int prs_erosion_setup_river(PrsErosion* sim, const PrsRiverSettings* settings)
     }
     return 0;
 }
+
+int prs_erosion_set_threads(PrsErosion* sim, int threads)
+{
+    clearError();
+    if (!sim) {
+        setError("NULL handle");
+        return 0;
+    }
+    applyThreads(*sim->sim, threads);
+    return 1;
+}
+
+int prs_erosion_get_threads(const PrsErosion* sim)
+{
+    return sim ? sim->sim->effectiveThreads() : 0;
+}
+
+int prs_erosion_max_threads(void) { return erosion::parallel::defaultThreads(); }
 
 void prs_erosion_step(PrsErosion* sim, int steps)
 {

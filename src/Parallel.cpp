@@ -53,6 +53,15 @@ int numProcs()
 #endif
 }
 
+int defaultThreads()
+{
+#ifdef PRS_HAS_OPENMP
+    return kDefaultThreads;
+#else
+    return 1;
+#endif
+}
+
 void setThreads(int n)
 {
 #ifdef PRS_HAS_OPENMP

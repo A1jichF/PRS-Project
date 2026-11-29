@@ -14,6 +14,7 @@
 #include "erosion/Kernels.h"
 #include "erosion/Parallel.h"
 #include "erosion/Params.h"
+#include "erosion/Simulation.h"
 #include "erosion/TerrainGen.h"
 
 #include <cstdio>
@@ -169,4 +170,50 @@ TEST(omp_bit_identican_jedan_red_i_kolona)
 {
     checkCase({64, 1, SedimentTransport::Flux, false}, 40);
     checkCase({1, 64, SedimentTransport::SemiLagrangian, false}, 40);
+}
+
+namespace {
+
+Simulation referenceSim(SedimentTransport transport)
+{
+    Grid g(96, 96, 2.0f);
+    generateFbmTerrain(g, FbmSettings{}, 80.0f);
+    setBedrockUniformSoil(g, 0.5f);
+    Params p;
+    p.rainRate          = 0.01f;
+    p.sedimentTransport = transport;
+    p.rockErodibility   = 0.05f;
+    Simulation sim(std::move(g), p);
+    sim.addSource(WaterSource{30, 40, 4.0f, 2.0f});
+    return sim;
+}
+
+} // namespace
+
+TEST(omp_simulation_backend_bit_identican)
+{
+    for (SedimentTransport t : {SedimentTransport::Flux, SedimentTransport::SemiLagrangian}) {
+        Simulation ref = referenceSim(t);
+        CHECK(ref.backend() == Backend::Seq); // zadano
+        CHECK(ref.effectiveThreads() == 1);
+        ref.run(150);
+
+        for (int threads : {0, 1, 5}) {
+            Simulation sim = referenceSim(t);
+            sim.setBackend(Backend::Omp);
+            sim.setThreads(threads);
+            sim.run(150);
+            const Case c{96, 96, t, true};
+            CHECK(sameBits("b", ref.grid().b, sim.grid().b, threads, c));
+            CHECK(sameBits("d", ref.grid().d, sim.grid().d, threads, c));
+            CHECK(sameBits("s", ref.grid().s, sim.grid().s, threads, c));
+            CHECK(sameBits("r", ref.grid().r, sim.grid().r, threads, c));
+#ifdef PRS_HAS_OPENMP
+            CHECK(sim.effectiveThreads() == (threads > 0 ? threads : parallel::defaultThreads()));
+#else
+            CHECK(sim.effectiveThreads() == 1);
+#endif
+        }
+    }
+    parallel::setThreads(0);
 }

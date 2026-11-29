@@ -1,5 +1,7 @@
 #include "erosion/Simulation.h"
 
+#include "erosion/Parallel.h"
+
 #include <chrono>
 #include <utility>
 
@@ -14,7 +16,37 @@ double msSince(Clock::time_point t0, Clock::time_point t1)
     return std::chrono::duration<double, std::milli>(t1 - t0).count();
 }
 
+/// Jedna implementacija svih kernela. Tabela (umjesto if-a oko svakog
+/// poziva) da redoslijed faza u step() postoji samo jednom. Poziv preko
+/// pokazivača košta nekoliko ns po fazi, prema ~0,1–10 ms rada kernela.
+struct KernelSet {
+    decltype(&seq::addWater)               addWater;
+    decltype(&seq::computeFlux)            computeFlux;
+    decltype(&seq::transportSedimentFlux)  transportSedimentFlux;
+    decltype(&seq::updateWaterAndVelocity) updateWaterAndVelocity;
+    decltype(&seq::erodeDeposit)           erodeDeposit;
+    decltype(&seq::advectSediment)         advectSediment;
+    decltype(&seq::evaporate)              evaporate;
+};
+
+constexpr KernelSet kSeqKernels{
+    &seq::addWater, &seq::computeFlux, &seq::transportSedimentFlux, &seq::updateWaterAndVelocity,
+    &seq::erodeDeposit, &seq::advectSediment, &seq::evaporate,
+};
+
+constexpr KernelSet kOmpKernels{
+    &omp::addWater, &omp::computeFlux, &omp::transportSedimentFlux, &omp::updateWaterAndVelocity,
+    &omp::erodeDeposit, &omp::advectSediment, &omp::evaporate,
+};
+
 } // namespace
+
+int Simulation::effectiveThreads() const
+{
+    if (m_backend == Backend::Seq || !parallel::openmpEnabled())
+        return 1;
+    return m_threads > 0 ? m_threads : parallel::defaultThreads();
+}
 
 Simulation::Simulation(Grid grid, Params params)
     : m_grid(std::move(grid))
@@ -46,25 +78,31 @@ void Simulation::step()
     const bool slTransport =
         erosion && m_params.sedimentTransport == SedimentTransport::SemiLagrangian;
 
+    const KernelSet& k = m_backend == Backend::Omp ? kOmpKernels : kSeqKernels;
+    // Svaki korak, jer broj niti je postavka niti koja zove step(), a i druga
+    // simulacija u istoj niti ga je mogla promijeniti. 0 vraća na zadano.
+    if (m_backend == Backend::Omp)
+        parallel::setThreads(m_threads);
+
     const auto t0 = Clock::now();
-    seq::addWater(m_grid, m_params, m_sources);
+    k.addWater(m_grid, m_params, m_sources);
     const auto t1 = Clock::now();
-    seq::computeFlux(m_grid, m_params);
+    k.computeFlux(m_grid, m_params);
     const auto t2 = Clock::now();
     // Konzervativni transport treba d1 (vodu prije toka), pa ide prije ažuriranja vode.
     if (fluxTransport)
-        seq::transportSedimentFlux(m_grid, m_params, m_sScratch, m_rateScratch);
+        k.transportSedimentFlux(m_grid, m_params, m_sScratch, m_rateScratch);
     const auto t3 = Clock::now();
-    seq::updateWaterAndVelocity(m_grid, m_params);
+    k.updateWaterAndVelocity(m_grid, m_params);
     const auto t4 = Clock::now();
     if (erosion)
-        seq::erodeDeposit(m_grid, m_params, m_bScratch);
+        k.erodeDeposit(m_grid, m_params, m_bScratch);
     const auto t5 = Clock::now();
     // Mei et al.: advekcija ide na kraju, s brzinom iz ovog koraka.
     if (slTransport)
-        seq::advectSediment(m_grid, m_params, m_sScratch);
+        k.advectSediment(m_grid, m_params, m_sScratch);
     const auto t6 = Clock::now();
-    seq::evaporate(m_grid, m_params);
+    k.evaporate(m_grid, m_params);
     const auto t7 = Clock::now();
 
     m_timings.evaporate += msSince(t6, t7);
