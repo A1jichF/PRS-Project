@@ -69,7 +69,7 @@ else()
     target_compile_options(erosion PRIVATE -Wall -Wextra -Wpedantic)
     # std::sqrt bez postavljanja errno: inače GCC iza instrukcije sqrtss provjerava
     # negativan argument i poziva sqrtf da postavi errno. VTune je to pokazao kao
-    # posebnu funkciju s 80 % pogrešno predviđenih grananja (docs/VTune_sekvencijalna.md).
+    # posebnu funkciju s 80 % pogrešno predviđenih grananja (docs/lab2_stijena_DLL_VTune/VTune_sekvencijalna.md).
     # Rezultat je isti (sqrtss je tačno zaokružen po IEEE 754); errno ne koristimo.
     # Isto omogućava vektorizaciju petlji sa sqrt.
     target_compile_options(erosion PRIVATE -fno-math-errno)

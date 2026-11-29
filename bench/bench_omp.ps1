@@ -12,7 +12,7 @@
   spojene faze, oznake ompN / ompfN) i raspodjelu (-Schedules, oznaka npr.
   ompf8-dyn4; static nema sufiks).
   T_seq se mjeri U ISTOJ SESIJI kao paralelne verzije: između sesija je šum
-  ±5–8 % i u nepromijenjenom kodu (docs/VTune_sekvencijalna.md).
+  ±5–8 % i u nepromijenjenom kodu (docs/lab2_stijena_DLL_VTune/VTune_sekvencijalna.md).
 
   Redoslijed je isprepleten (ponavljanje -> veličina -> varijanta), da sporo
   mijenjanje stanja mašine (temperatura, pozadinski procesi) jednako pogodi

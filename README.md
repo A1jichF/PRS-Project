@@ -8,11 +8,11 @@ Cilj je implementirati simulaciju hidrauličke erozije terena zasnovanu na jedna
 
 Pregledi urađenog za tim (folder [docs/](docs/)):
 
-- [PRS_pregled_uradjenog.pdf](docs/PRS_pregled_uradjenog.pdf): sekvencijalna verzija, koraci 1–6, T_seq (8. 11. 2026).
-- [PRS_stijena_rijeka_DLL.pdf](docs/PRS_stijena_rijeka_DLL.pdf): stijena i riječna korita, DLL za engine, VTune profil (10. 11. 2026). Izvor: [docs/izvor_pdf/](docs/izvor_pdf/).
-- [VTune_sekvencijalna.md](docs/VTune_sekvencijalna.md): sva VTune mjerenja sekvencijalne verzije prije optimizacije, zaključci i plan.
-- [PRS_OpenMP.pdf](docs/PRS_OpenMP.pdf): OpenMP paralelizacija, mjerenja i zaključci (29. 11. 2026). Ukratko i ovdje, u sekciji [OpenMP paralelizacija](#openmp-paralelizacija).
-- [PRS_popravke_voda_erozija.pdf](docs/PRS_popravke_voda_erozija.pdf): popravke poslije OpenMP laba: termalna erozija, shaderi, prigušenje talasa, ograničenje brzine, zašto nema potoka između jezera (29. 11. 2026).
+- [PRS_pregled_uradjenog.pdf](docs/lab1_sekvencijalna/PRS_pregled_uradjenog.pdf): sekvencijalna verzija, koraci 1–6, T_seq (8. 11. 2026).
+- [PRS_stijena_rijeka_DLL.pdf](docs/lab2_stijena_DLL_VTune/PRS_stijena_rijeka_DLL.pdf): stijena i riječna korita, DLL za engine, VTune profil (10. 11. 2026). Izvor: [docs/izvor_pdf/](docs/izvor_pdf/).
+- [VTune_sekvencijalna.md](docs/lab2_stijena_DLL_VTune/VTune_sekvencijalna.md): sva VTune mjerenja sekvencijalne verzije prije optimizacije, zaključci i plan.
+- [PRS_OpenMP.pdf](docs/lab4_OpenMP/PRS_OpenMP.pdf): OpenMP paralelizacija, mjerenja i zaključci (29. 11. 2026). Ukratko i ovdje, u sekciji [OpenMP paralelizacija](#openmp-paralelizacija).
+- [PRS_popravke_voda_erozija.pdf](docs/lab4_OpenMP/PRS_popravke_voda_erozija.pdf): popravke poslije OpenMP laba: termalna erozija, shaderi, prigušenje talasa, ograničenje brzine, zašto nema potoka između jezera (29. 11. 2026).
 
 Folder [Izvori/](Izvori/) sadrži naučne radove, linkove i ostale dokumente projekta.
 
@@ -116,7 +116,7 @@ i7-1355U, CPU 0 (P-jezgro), na punjaču, Windows režim **"Best performance"**, 
 | 1024² | 12,9 | 81,5 | 3,04 | 3,57 | 2,55 | 3,36 | 0,45 | 3,7 % |
 | 2048² | 54,3 | 77,3 | 12,3 | 14,8 | 10,6 | 13,1 | 3,41 | 2,1 % |
 
-Poslije uvođenja stijene (10. 11. 2026, [bench/results/seq_v2.csv](bench/results/seq_v2.csv)): 256² 0,953, 512² 3,435, 1024² 12,59, 2048² 53,54 ms/korak, tj. −3 % do +1,5 %, u granicama šuma; erozija sama 0–5 % sporija. Poslije faze A (sekvencijalne optimizacije prema VTune-u, [bench/results/seq_v3.csv](bench/results/seq_v3.csv)): erozija 9–13 % brža, ukupno 4–7 % u poređenjima iz iste sesije. **Novi baseline za speedupove je `seq_v3.csv`.** Detalji i VTune profil: [docs/VTune_sekvencijalna.md](docs/VTune_sekvencijalna.md).
+Poslije uvođenja stijene (10. 11. 2026, [bench/results/seq_v2.csv](bench/results/seq_v2.csv)): 256² 0,953, 512² 3,435, 1024² 12,59, 2048² 53,54 ms/korak, tj. −3 % do +1,5 %, u granicama šuma; erozija sama 0–5 % sporija. Poslije faze A (sekvencijalne optimizacije prema VTune-u, [bench/results/seq_v3.csv](bench/results/seq_v3.csv)): erozija 9–13 % brža, ukupno 4–7 % u poređenjima iz iste sesije. **Novi baseline za speedupove je `seq_v3.csv`.** Detalji i VTune profil: [docs/lab2_stijena_DLL_VTune/VTune_sekvencijalna.md](docs/lab2_stijena_DLL_VTune/VTune_sekvencijalna.md).
 
 U režimu "Balanced" je isto mjerenje bilo 8–11 % sporije i s rasipanjem do 7,3 % ([bench/results/seq_balanced.csv](bench/results/seq_balanced.csv)). Sva kasnija mjerenja (OpenMP, SIMD) rade se u režimu "Best performance".
 
@@ -160,7 +160,7 @@ powershell -ExecutionPolicy Bypass -File bench\vtune.ps1 -Analysis uarch -Size 5
 - Uslovi su isti kao za T_seq: punjač i power mode *Best performance* (skripta upozorava ako nije).
 - `uarch` i `memory` se pokreću iz PowerShella **kao Administrator** (poslije `amplxe-sepreg.exe -i`); na ovom laptopu rade i uz uključen *Memory integrity*.
 
-**Rezultati sekvencijalne verzije** (prije optimizacije, detalji u [docs/VTune_sekvencijalna.md](docs/VTune_sekvencijalna.md)): iskorištenost jezgara 9,1 % (očekivano: jedna nit na 10 jezgara); jedinica za dijeljenje zauzeta u 52 % ciklusa na 512²; 16 % slotova izgubljeno na pogrešno predviđena grananja (u eroziji 29 %); vektorskih (SIMD) operacija 0,2 %; na 2048² jedno jezgro troši u prosjeku 13,4 od 24 GB/s propusnosti RAM-a.
+**Rezultati sekvencijalne verzije** (prije optimizacije, detalji u [docs/lab2_stijena_DLL_VTune/VTune_sekvencijalna.md](docs/lab2_stijena_DLL_VTune/VTune_sekvencijalna.md)): iskorištenost jezgara 9,1 % (očekivano: jedna nit na 10 jezgara); jedinica za dijeljenje zauzeta u 52 % ciklusa na 512²; 16 % slotova izgubljeno na pogrešno predviđena grananja (u eroziji 29 %); vektorskih (SIMD) operacija 0,2 %; na 2048² jedno jezgro troši u prosjeku 13,4 od 24 GB/s propusnosti RAM-a.
 
 ### 3D prikaz u opengl-forward-renderer
 

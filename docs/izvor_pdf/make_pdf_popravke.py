@@ -1,6 +1,6 @@
 """PDF o popravkama simulacije i prikaza poslije OpenMP laba (29. 11. 2026).
 
-Pokretanje: python docs/izvor_pdf/make_pdf_popravke.py docs/PRS_popravke_voda_erozija.pdf
+Pokretanje: python docs/izvor_pdf/make_pdf_popravke.py docs/lab4_OpenMP/PRS_popravke_voda_erozija.pdf
 
 Slike fix_*.jpg su screenshotovi iz renderera (problemi koje je tim prijavio i
 stanje poslije popravke) i mape iz mjerenja. Brojke su iz mjerenja opisanih u

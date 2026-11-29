@@ -202,7 +202,7 @@ void erodeDeposit(Grid& g, const Params& p, Field& bNext)
             // je izmjerena i bila je 1,9x SPORIJA u skalarnom kodu (prebacivanje
             // između float i integer registara + rad obje grane u svakoj ćeliji
             // košta više od pogrešnih predviđanja). Izbor bez skoka ostaje za SIMD,
-            // gdje postoji instrukcija za to (blendv). Vidi docs/VTune_sekvencijalna.md.
+            // gdje postoji instrukcija za to (blendv). Vidi docs/lab2_stijena_DLL_VTune/VTune_sekvencijalna.md.
             if (C > s[i]) {
                 // Voda prvo odnosi tlo iznad stijene (debljine b - r). Stijena
                 // nikad nije iznad površine: ako je zadana viša, računa se od b.

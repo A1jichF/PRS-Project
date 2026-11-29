@@ -349,7 +349,7 @@ s += [P('Kako je riješena boja stijene', h2), P(
 s += [P('7. VTune profil sekvencijalne verzije', h1), P(
     'Mjereno 10. novembra 2026. na commitu ' + C('525fafa') + ', prije bilo kakve optimizacije: ovo je stanje '
     '„prije" s kojim se porede sve kasnije izmjene. Detalji, sve tabele i napomene su u '
-    + C('docs/VTune_sekvencijalna.md') + ', a izvještaji u ' + C('vtune/reports/') + '.')]
+    + C('docs/lab2_stijena_DLL_VTune/VTune_sekvencijalna.md') + ', a izvještaji u ' + C('vtune/reports/') + '.')]
 s += [table([
     ['Postavka', ''],
     ['Alat', 'Intel VTune Profiler 2026.6, skripta ' + C('bench/vtune.ps1')],

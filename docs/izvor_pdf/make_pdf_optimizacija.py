@@ -1,6 +1,6 @@
 """PDF samo o fazi A (sekvencijalna optimizacija): po dva VTune runa prije i poslije.
 
-Pokretanje: python docs/izvor_pdf/make_pdf_optimizacija.py docs/PRS_VTune_optimizacija.pdf
+Pokretanje: python docs/izvor_pdf/make_pdf_optimizacija.py docs/lab3_VTune_optimizacija/PRS_VTune_optimizacija.pdf
 
 Screenshotovi iz VTune GUI-ja (opciono, uključuju se ako postoje, JPEG):
   shot_opt_prije_1.jpg, shot_opt_prije_2.jpg, shot_opt_poslije_1.jpg, shot_opt_poslije_2.jpg

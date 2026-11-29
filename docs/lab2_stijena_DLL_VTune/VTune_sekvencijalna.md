@@ -2,13 +2,13 @@
 
 Mjerenje urađeno 10. novembra 2026. na commitu `525fafa` (sekvencijalna verzija sa stijenom), prije bilo kakve optimizacije na osnovu profila. Ovo je stanje **„prije"**: sve kasnije izmjene (faza A, SIMD, OpenMP) porede se s ovim brojkama.
 
-Izvještaji su u [vtune/reports/](../vtune/reports/) (sažeci, vrijeme po funkcijama i linijama, uslovi mjerenja u `info.txt` svakog foldera). Sirovi VTune rezultati za GUI nisu u gitu (`vtune/results/`, ~70 MB po analizi).
+Izvještaji su u [vtune/reports/](../../vtune/reports/) (sažeci, vrijeme po funkcijama i linijama, uslovi mjerenja u `info.txt` svakog foldera). Sirovi VTune rezultati za GUI nisu u gitu (`vtune/results/`, ~70 MB po analizi).
 
 ## 1. Postavka mjerenja
 
 | | |
 |---|---|
-| Alat | Intel VTune Profiler 2026.6, skripta [bench/vtune.ps1](../bench/vtune.ps1) |
+| Alat | Intel VTune Profiler 2026.6, skripta [bench/vtune.ps1](../../bench/vtune.ps1) |
 | Računar | Intel Core i7-1355U (Raptor Lake: 2 P-jezgra s HT + 8 E-jezgara = 10 jezgara / 12 niti), max. DRAM propusnost 24 GB/s |
 | Build | `build-vtune`: GCC 16.2 (MSYS2 UCRT64), `-O3` kao Release, plus `-g -fno-omit-frame-pointer` za simbole |
 | Izvršavanje | `erosion_cli` vezan za CPU 0 (P-jezgro), na punjaču, Windows power mode *Best performance*; prosječna frekvencija tokom mjerenja 4,9 GHz |
@@ -117,7 +117,7 @@ Simulacija drži 13 nizova po ćeliji (10 polja mreže i 3 pomoćna bafera). Na 
 
 ## 7. T_seq poslije uvođenja stijene
 
-Isti uslovi kao prvo mjerenje (CPU 0, punjač, *Best performance*, scenarij `layer` + kiša 0,02, medijan 5 ponavljanja). Sirovi podaci: [bench/results/seq_v2.csv](../bench/results/seq_v2.csv) (prije: [seq.csv](../bench/results/seq.csv)).
+Isti uslovi kao prvo mjerenje (CPU 0, punjač, *Best performance*, scenarij `layer` + kiša 0,02, medijan 5 ponavljanja). Sirovi podaci: [bench/results/seq_v2.csv](../../bench/results/seq_v2.csv) (prije: [seq.csv](../../bench/results/seq.csv)).
 
 | N | ms/korak prije | ms/korak sada | Promjena | Mćelija/s sada | erozija prije → sada | rasipanje sada |
 |---|---|---|---|---|---|---|
@@ -152,11 +152,11 @@ Poslije svake faze: `bench_seq.ps1` (novi T_seq) i `vtune.ps1 -Analysis uarch -S
 
 ## 10. Faza A: urađeno (sekvencijalne optimizacije)
 
-Svaka izmjena je provjerena testom kontrolnih zbirova ([tests/test_golden.cpp](../tests/test_golden.cpp)): **rezultati simulacije su bit-identični** onima prije optimizacije, a svih 88 testova prolazi. Svaka je zatim izmjerena brzim A/B poređenjem (naizmjenično stari i novi build, CPU 0, punjač, *Best performance*, scenarij kao T_seq, medijan 5–7 ponavljanja). To je orijentacija; pravi T_seq i VTune poređenje slijede.
+Svaka izmjena je provjerena testom kontrolnih zbirova ([tests/test_golden.cpp](../../tests/test_golden.cpp)): **rezultati simulacije su bit-identični** onima prije optimizacije, a svih 88 testova prolazi. Svaka je zatim izmjerena brzim A/B poređenjem (naizmjenično stari i novi build, CPU 0, punjač, *Best performance*, scenarij kao T_seq, medijan 5–7 ponavljanja). To je orijentacija; pravi T_seq i VTune poređenje slijede.
 
 | Izmjena | Ideja iz profila | Ishod | Zadržano |
 |---|---|---|---|
-| `-fno-math-errno` ([CMakeLists.txt](../CMakeLists.txt)) | `std::sqrt` s granom za `errno` (80 % Bad Speculation) | `sqrt` je sada jedna instrukcija (`sqrtss`), bez poziva i grananja; erozija oko 3 % brža | **da** |
+| `-fno-math-errno` ([CMakeLists.txt](../../CMakeLists.txt)) | `std::sqrt` s granom za `errno` (80 % Bad Speculation) | `sqrt` je sada jedna instrukcija (`sqrtss`), bez poziva i grananja; erozija oko 3 % brža | **da** |
 | `invX`/`invY` izračunati jednom, ne u svakoj ćeliji (`erodeDeposit`) | dijeljenje u svakoj ćeliji, a rezultat uvijek isti | erozija još oko 7 % brža | **da** |
 | Erozija/depozicija bez grananja (obje grane + izbor bitovnom maskom) | 29 % Bad Speculation u `erodeDeposit` | **erozija 1,9× sporija**: prebacivanje između float i integer registara i rad obje grane u svakoj ćeliji koštaju više od pogrešnih predviđanja. GCC je običan `?:` za float ionako vratio u skokove. | ne (ostaje za SIMD, gdje je izbor jedna instrukcija, `blendv`) |
 | `computeFlux`: dijeljenje samo kad je K < 1 | dijeljenje u svakoj ćeliji | 2048²: fluks 15 % brži; **512²: 16 % sporiji** (novi uslov se često pogrešno predviđa) | ne (ne pomaže na svim veličinama) |
@@ -202,7 +202,7 @@ Mjereno 10. 11. 2026. (punjač, *Best performance*, CPU 0), scenarij isti kao T_
 
 ![VTune poslije faze A: Effective Physical Core Utilization](img/vtune_iskoristenost_jezgara_fazaA.png)
 
-**T_seq** ([bench/results/seq_v3.csv](../bench/results/seq_v3.csv), medijan 5 ponavljanja) prema `seq_v2.csv`:
+**T_seq** ([bench/results/seq_v3.csv](../../bench/results/seq_v3.csv), medijan 5 ponavljanja) prema `seq_v2.csv`:
 
 | N | ukupno ms/korak | erozija ms/korak | fluks + voda + transport (kod nepromijenjen) | rasipanje |
 |---|---|---|---|---|
@@ -217,7 +217,7 @@ Erozija je dosljedno 9–13 % brža na svim veličinama, kao u A/B poređenju. N
 
 **Ispravka ranijeg tumačenja.** U poglavljima 4–5 je `std::sqrt` imao 80 % Bad Speculation, što je pripisano grani za `errno`. Poslije `-fno-math-errno` te grane nema (`sqrtss` bez poziva), a VTune i dalje pokazuje 62 % Bad Speculation na linijama sa `sqrt`. Dakle većina toga je bila **pogrešno pripisana**: kazna za pogrešno predviđenu granu erozija/depozicija pada na instrukcije neposredno prije nje, a to su korijeni. Udio vremena po funkcijama između dva različita builda VTune takođe ne prikazuje pouzdano (npr. `transportSedimentFlux` +50 % u Hotspots, a tajmer programa pokazuje −5 %), pa su za poređenje prije/poslije mjerodavna vremena faza iz programa i ukupni brojači (ciklusi, instrukcije).
 
-**Novi baseline za speedupove: [bench/results/seq_v3.csv](../bench/results/seq_v3.csv).** Za konačne brojke u izvještaju T_seq treba izmjeriti još jednom, u istoj sesiji kao paralelne verzije.
+**Novi baseline za speedupove: [bench/results/seq_v3.csv](../../bench/results/seq_v3.csv).** Za konačne brojke u izvještaju T_seq treba izmjeriti još jednom, u istoj sesiji kao paralelne verzije.
 
 ## 11. Napomene
 

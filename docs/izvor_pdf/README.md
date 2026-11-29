@@ -7,7 +7,7 @@
 - `make_pdf.py <izlaz.pdf>` pravi PDF (ReportLab, fontovi Arial i Consolas iz `C:\Windows\Fonts`):
 
 ```powershell
-python docs\izvor_pdf\make_pdf.py docs\PRS_stijena_rijeka_DLL.pdf
+python docs\izvor_pdf\make_pdf.py docs\lab2_stijena_DLL_VTune\PRS_stijena_rijeka_DLL.pdf
 ```
 
 # Izvor za PRS_VTune_optimizacija.pdf
@@ -17,7 +17,7 @@ Samostalan PDF o fazi A: po dva VTune Hotspots runa prije i poslije optimizacije
 `shot_opt_*.jpg` su isječci iz VTune GUI-ja (Summary tab) i uključuju se ako postoje.
 
 ```powershell
-python docs\izvor_pdf\make_pdf_optimizacija.py docs\PRS_VTune_optimizacija.pdf
+python docs\izvor_pdf\make_pdf_optimizacija.py docs\lab3_VTune_optimizacija\PRS_VTune_optimizacija.pdf
 ```
 
 # Izvor za PRS_OpenMP.pdf
@@ -28,7 +28,7 @@ OpenMP paralelizacija: šta je urađeno, mjerenja, granice mašine i zaključci.
 mjerenjima. `shot_omp_threads.jpg` je screenshot scene u rendereru (slider *Threads*).
 
 ```powershell
-python docs\izvor_pdf\make_pdf_omp.py docs\PRS_OpenMP.pdf
+python docs\izvor_pdf\make_pdf_omp.py docs\lab4_OpenMP\PRS_OpenMP.pdf
 ```
 
 # Izvor za PRS_popravke_voda_erozija.pdf
@@ -39,5 +39,5 @@ je tim prijavio i stanje poslije popravke, lijevi UI panel odsječen) i mape iz 
 Brojke su iz mjerenja opisanih u README-u.
 
 ```powershell
-python docs\izvor_pdf\make_pdf_popravke.py docs\PRS_popravke_voda_erozija.pdf
+python docs\izvor_pdf\make_pdf_popravke.py docs\lab4_OpenMP\PRS_popravke_voda_erozija.pdf
 ```

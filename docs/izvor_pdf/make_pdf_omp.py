@@ -1,6 +1,6 @@
 """PDF o OpenMP paralelizaciji (lab: OpenMP): šta je urađeno, mjerenja, zaključci.
 
-Pokretanje: python docs/izvor_pdf/make_pdf_omp.py docs/PRS_OpenMP.pdf
+Pokretanje: python docs/izvor_pdf/make_pdf_omp.py docs/lab4_OpenMP/PRS_OpenMP.pdf
 
 Brojke se čitaju iz bench/results/*_summary.csv i micro_limits.txt (ne upisuju
 se ručno), pa PDF uvijek odgovara commitovanim mjerenjima.
