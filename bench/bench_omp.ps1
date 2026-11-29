@@ -8,6 +8,9 @@
     seq    sekvencijalna verzija, vezana za CPU 0 (P-jezgro)  -> T_seq
     omp1   OpenMP s 1 niti, vezana za CPU 0  -> cijena OpenMP-a bez paralelizma
     ompN   OpenMP s N niti, bez vezivanja (sva jezgra)
+  za svaki izabrani backend (-Backends: omp = kernel po kernel, omp-fused =
+  spojene faze, oznake ompN / ompfN) i raspodjelu (-Schedules, oznaka npr.
+  ompf8-dyn4; static nema sufiks).
   T_seq se mjeri U ISTOJ SESIJI kao paralelne verzije: između sesija je šum
   ±5–8 % i u nepromijenjenom kodu (docs/VTune_sekvencijalna.md).
 
@@ -26,6 +29,7 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File bench\bench_omp.ps1
   powershell -ExecutionPolicy Bypass -File bench\bench_omp.ps1 -Repeats 3 -Threads 1,2,4,8 -Sizes 512,1024
+  powershell -ExecutionPolicy Bypass -File bench\bench_omp.ps1 -Backends omp,omp-fused -Schedules "static;dynamic,4"
 #>
 param(
     [string]$Exe        = "build\erosion_cli.exe",
@@ -35,6 +39,8 @@ param(
     # string, ne int[]: uz "powershell -File" se "1,2,4" ne parsira kao niz.
     [string]$Threads    = "1,2,4,6,8,10,12",
     [string]$Sizes      = "256,512,1024,2048",
+    [string]$Backends   = "omp",          # npr. "omp,omp-fused"
+    [string]$Schedules  = "static",       # npr. "static;dynamic,4;guided" (odvojeno sa ;)
     [long]  $SeqAffinity = 0x1,   # seq i omp1: CPU 0 (P-jezgro na i7-1355U)
     [switch]$AllowBattery,
     [switch]$AllowBalanced
@@ -44,6 +50,8 @@ $ErrorActionPreference = "Stop"
 
 $threadList = [int[]]@($Threads -split "[,\s]+" | Where-Object { $_ })
 $sizeList   = [int[]]@($Sizes -split "[,\s]+" | Where-Object { $_ })
+$backendList  = @($Backends -split "[,\s]+" | Where-Object { $_ })
+$scheduleList = @($Schedules -split "[;\s]+" | Where-Object { $_ })  # zarez je dio "dynamic,4"
 
 if (-not (Test-Path $Exe)) {
     throw "Ne postoji $Exe. Prvo: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release; cmake --build build"
@@ -71,13 +79,21 @@ if ($env:OMP_NUM_THREADS) { Write-Warning "OMP_NUM_THREADS=$($env:OMP_NUM_THREAD
 
 $steps = @{ 256 = 1000; 512 = 300; 1024 = 80; 2048 = 20 }  # isto kao bench_seq.ps1
 
-# Varijante: tag, argumenti, affinity maska, broj niti p.
+# Varijante: tag, argumenti, affinity maska, broj niti p. Oznake su iste kao
+# one koje erosion_cli sam upisuje u CSV (omp8, ompf8, ompf8-dyn4, ...).
+$prefixOf = @{ "omp" = "omp"; "omp-fused" = "ompf" }
 $variants = @(@{ Tag = "seq"; Args = "--backend seq"; Mask = $SeqAffinity; P = 1 })
-foreach ($n in $threadList) {
-    if ($n -eq 1) {
-        $variants += @{ Tag = "omp1"; Args = "--backend omp --threads 1"; Mask = $SeqAffinity; P = 1 }
-    } else {
-        $variants += @{ Tag = "omp$n"; Args = "--backend omp --threads $n"; Mask = $allCpuMask; P = $n }
+foreach ($backend in $backendList) {
+    if (-not $prefixOf.ContainsKey($backend)) { throw "Nepoznat backend $backend (omp ili omp-fused)" }
+    foreach ($sched in $scheduleList) {
+        $suffix = if ($sched -eq "static") { "" } else { "-" + ($sched -replace "dynamic", "dyn" -replace ",", "") }
+        foreach ($n in $threadList) {
+            # 1 nit: samo cijena OpenMP-a, raspodjela nema smisla -> samo static
+            if ($n -eq 1 -and $sched -ne "static") { continue }
+            $mask = if ($n -eq 1) { $SeqAffinity } else { $allCpuMask }
+            $variants += @{ Tag = "$($prefixOf[$backend])$n$suffix"; P = $n; Mask = $mask
+                            Args = "--backend $backend --threads $n --schedule $sched" }
+        }
     }
 }
 
@@ -157,7 +173,10 @@ $summary = foreach ($size in $sizeList) {
         }
         foreach ($ph in $phases) {
             $tp = Median ($r | ForEach-Object { [double]$_.$ph })
-            $o["S_$ph"] = if ($tp -gt 0) { Num ($seqPhase[$ph] / $tp) 2 } else { "" }
+            # omp-fused spaja faze (fluks+r, transport+voda+erozija+isparavanje),
+            # pa se po fazama ne može porediti sa seq: samo ukupno ubrzanje.
+            $fused = $v.Tag -like "ompf*"
+            $o["S_$ph"] = if ($tp -gt 0 -and -not $fused) { Num ($seqPhase[$ph] / $tp) 2 } else { "" }
         }
         $o["power_mode"] = $powerMode
         [pscustomobject]$o

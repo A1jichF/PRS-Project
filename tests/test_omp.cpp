@@ -25,7 +25,7 @@ using namespace erosion;
 
 namespace {
 
-enum class Impl { Seq, Omp };
+enum class Impl { Seq, Omp, Fused };
 
 /// Jedan korak simulacije istim redoslijedom kao Simulation::step, s izabranom
 /// implementacijom kernela. (Simulation dobija izbor backenda tek u koraku 2.)
@@ -35,7 +35,10 @@ void stepWith(Impl impl, Grid& g, const Params& p, const std::vector<WaterSource
     const bool flux = p.erosionEnabled && p.sedimentTransport == SedimentTransport::Flux;
     const bool sl   = p.erosionEnabled && p.sedimentTransport == SedimentTransport::SemiLagrangian;
 
-    if (impl == Impl::Seq) {
+    if (impl == Impl::Fused) {
+        omp::FusedTimes t;
+        omp::stepFused(g, p, sources, bScratch, sScratch, rateScratch, t);
+    } else if (impl == Impl::Seq) {
         seq::addWater(g, p, sources);
         seq::computeFlux(g, p);
         if (flux) seq::transportSedimentFlux(g, p, sScratch, rateScratch);
@@ -59,6 +62,8 @@ struct Case {
     int               height;
     SedimentTransport transport;
     bool              bedrock;
+    bool              erosion = true;  ///< false: samo voda
+    bool              water   = true;  ///< false: bez kiše, izvora i isparavanja
 };
 
 Grid makeGrid(const Case& c)
@@ -82,6 +87,11 @@ Params makeParams(const Case& c)
     p.rainRate          = 0.02f;
     p.sedimentTransport = c.transport;
     p.rockErodibility   = c.bedrock ? 0.05f : 0.0f;
+    p.erosionEnabled    = c.erosion;
+    if (!c.water) {
+        p.rainRate        = 0.0f;
+        p.evaporationRate = 0.0f;
+    }
     return p;
 }
 
@@ -90,8 +100,10 @@ Grid run(Impl impl, const Case& c, int steps)
     Grid         g = makeGrid(c);
     const Params p = makeParams(c);
     std::vector<WaterSource> sources;
-    sources.push_back({c.width / 2, c.height / 2, 3.0f, 1.5f});
-    sources.push_back({c.width / 2 + 1, c.height / 2, 2.0f, 1.0f}); // preklapa se s prvim
+    if (c.water) {
+        sources.push_back({c.width / 2, c.height / 2, 3.0f, 1.5f});
+        sources.push_back({c.width / 2 + 1, c.height / 2, 2.0f, 1.0f}); // preklapa se s prvim
+    }
 
     Field bScratch(g.cellCount(), 0.0f);
     Field sScratch(g.cellCount(), 0.0f);
@@ -102,14 +114,15 @@ Grid run(Impl impl, const Case& c, int steps)
 }
 
 /// true ako su polja identična bit po bit; inače ispiše prvu razliku.
-bool sameBits(const char* name, const Field& a, const Field& b, int threads, const Case& c)
+bool sameBits(const char* name, const Field& a, const Field& b, int threads, const Case& c,
+              const char* what = "omp")
 {
     if (a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0)
         return true;
     for (std::size_t i = 0; i < a.size() && i < b.size(); ++i) {
         if (std::memcmp(&a[i], &b[i], sizeof(float)) != 0) {
-            std::fprintf(stderr, "  %dx%d, %d niti: polje %s se razlikuje u ćeliji %zu (%.9g vs %.9g)\n",
-                         c.width, c.height, threads, name, i, static_cast<double>(a[i]),
+            std::fprintf(stderr, "  %s, %dx%d, %d niti: polje %s se razlikuje u ćeliji %zu (%.9g vs %.9g)\n",
+                         what, c.width, c.height, threads, name, i, static_cast<double>(a[i]),
                          static_cast<double>(b[i]));
             break;
         }
@@ -120,21 +133,35 @@ bool sameBits(const char* name, const Field& a, const Field& b, int threads, con
 void checkCase(const Case& c, int steps)
 {
     const Grid ref = run(Impl::Seq, c, steps);
-    for (int threads : {1, 2, 3, 4, 7, 12}) {
-        parallel::setThreads(threads);
-        const Grid g = run(Impl::Omp, c, steps);
-        CHECK(sameBits("b", ref.b, g.b, threads, c));
-        CHECK(sameBits("d", ref.d, g.d, threads, c));
-        CHECK(sameBits("s", ref.s, g.s, threads, c));
-        CHECK(sameBits("r", ref.r, g.r, threads, c));
-        CHECK(sameBits("u", ref.u, g.u, threads, c));
-        CHECK(sameBits("v", ref.v, g.v, threads, c));
-        CHECK(sameBits("fL", ref.fL, g.fL, threads, c));
-        CHECK(sameBits("fR", ref.fR, g.fR, threads, c));
-        CHECK(sameBits("fT", ref.fT, g.fT, threads, c));
-        CHECK(sameBits("fB", ref.fB, g.fB, threads, c));
+    for (Impl impl : {Impl::Omp, Impl::Fused}) {
+        const char* name = impl == Impl::Omp ? "omp" : "omp-fused";
+        for (int threads : {1, 2, 3, 4, 7, 12}) {
+            // Raspodjela ne smije uticati na rezultat; dynamic/guided samo za
+            // dva broja niti, da test ne traje predugo.
+            std::vector<parallel::Schedule> schedules{parallel::Schedule{}};
+            if (threads == 3 || threads == 7) {
+                schedules.push_back(parallel::parseSchedule("dynamic,1"));
+                schedules.push_back(parallel::parseSchedule("guided,2"));
+            }
+            for (const parallel::Schedule& sched : schedules) {
+                parallel::setThreads(threads);
+                parallel::setSchedule(sched);
+                const Grid g = run(impl, c, steps);
+                CHECK(sameBits("b", ref.b, g.b, threads, c, name));
+                CHECK(sameBits("d", ref.d, g.d, threads, c, name));
+                CHECK(sameBits("s", ref.s, g.s, threads, c, name));
+                CHECK(sameBits("r", ref.r, g.r, threads, c, name));
+                CHECK(sameBits("u", ref.u, g.u, threads, c, name));
+                CHECK(sameBits("v", ref.v, g.v, threads, c, name));
+                CHECK(sameBits("fL", ref.fL, g.fL, threads, c, name));
+                CHECK(sameBits("fR", ref.fR, g.fR, threads, c, name));
+                CHECK(sameBits("fT", ref.fT, g.fT, threads, c, name));
+                CHECK(sameBits("fB", ref.fB, g.fB, threads, c, name));
+            }
+        }
     }
     parallel::setThreads(0);
+    parallel::setSchedule({});
 }
 
 } // namespace
@@ -164,6 +191,14 @@ TEST(omp_bit_identican_manje_redova_nego_niti)
 {
     // 3 reda, a do 12 niti: većina niti ne dobije nijedan red.
     checkCase({40, 3, SedimentTransport::Flux, true}, 40);
+}
+
+TEST(omp_bit_identican_bez_erozije_i_bez_vode)
+{
+    // Grane spojenog koraka: samo voda (bez sedimenta), i bez kiše/izvora/isparavanja.
+    checkCase({48, 40, SedimentTransport::Flux, false, false, true}, 60);
+    checkCase({48, 40, SedimentTransport::Flux, true, true, false}, 60);
+    checkCase({48, 40, SedimentTransport::SemiLagrangian, false, true, false}, 60);
 }
 
 TEST(omp_bit_identican_jedan_red_i_kolona)
@@ -199,8 +234,11 @@ TEST(omp_simulation_backend_bit_identican)
         ref.run(150);
 
         for (int threads : {0, 1, 5}) {
+          for (Backend backend : {Backend::Omp, Backend::OmpFused}) {
             Simulation sim = referenceSim(t);
-            sim.setBackend(Backend::Omp);
+            sim.setBackend(backend);
+            if (backend == Backend::OmpFused)
+                sim.setSchedule(parallel::parseSchedule("dynamic,4"));
             sim.setThreads(threads);
             sim.run(150);
             const Case c{96, 96, t, true};
@@ -213,6 +251,7 @@ TEST(omp_simulation_backend_bit_identican)
 #else
             CHECK(sim.effectiveThreads() == 1);
 #endif
+          }
         }
     }
     parallel::setThreads(0);

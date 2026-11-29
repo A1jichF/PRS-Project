@@ -2,6 +2,7 @@
 
 #include "erosion/Grid.h"
 #include "erosion/Kernels.h"
+#include "erosion/Parallel.h"
 #include "erosion/Params.h"
 
 #include <vector>
@@ -9,6 +10,10 @@
 namespace erosion {
 
 /// Vrijeme po fazi, sabrano preko svih koraka od zadnjeg resetTimings() [ms].
+///
+/// Uz Backend::OmpFused faze su spojene: `flux` je fluks + udio sedimenta,
+/// `water` je transport + voda + erozija + isparavanje zajedno, a erosion i
+/// evaporate ostaju 0 (advect je i dalje SL transport). total() je tačan.
 struct PhaseTimings {
     double addWater = 0.0;
     double flux     = 0.0;
@@ -27,8 +32,9 @@ struct PhaseTimings {
 /// Koja implementacija kernela se koristi u step(). Rezultat je bit-identičan
 /// (tests/test_omp.cpp), razlikuje se samo brzina.
 enum class Backend {
-    Seq, ///< erosion::seq, jedna nit (referentna verzija, zadano)
-    Omp, ///< erosion::omp, OpenMP po redovima mreže
+    Seq,      ///< erosion::seq, jedna nit (referentna verzija, zadano)
+    Omp,      ///< erosion::omp pojedinačni kerneli, svaki svoja paralelna regija
+    OmpFused, ///< erosion::omp::stepFused: jedna regija, 3 prolaza, 2 barijere
 };
 
 /// Vodi simulaciju: drži stanje mreže, parametre i izvore vode, i redom
@@ -80,6 +86,10 @@ public:
     /// Koliko niti step() stvarno koristi: 1 za Seq, inače m_threads ili zadano.
     [[nodiscard]] int effectiveThreads() const;
 
+    /// Raspodjela redova po nitima za OpenMP backende (zadano static).
+    void                                 setSchedule(const parallel::Schedule& s) { m_schedule = s; }
+    [[nodiscard]] const parallel::Schedule& schedule() const { return m_schedule; }
+
 private:
     void allocateScratch();
 
@@ -94,6 +104,7 @@ private:
     double                   m_time      = 0.0; ///< Simulirano vrijeme [s]
     Backend                  m_backend   = Backend::Seq;
     int                      m_threads   = 0; ///< 0 = zadani broj niti
+    parallel::Schedule       m_schedule;
 };
 
 } // namespace erosion

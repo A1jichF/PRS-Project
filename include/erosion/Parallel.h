@@ -4,7 +4,32 @@
 // ne moraju sami uključivati <omp.h> niti provjeravati da li je OpenMP preveden.
 // Bez OpenMP-a (PRS_ENABLE_OPENMP=OFF) funkcije rade, ali uvijek s 1 niti.
 
+#include <string>
+#include <string_view>
+
 namespace erosion::parallel {
+
+/// Raspodjela iteracija petlje po nitima (OpenMP schedule). Petlje u
+/// erosion::omp koriste schedule(runtime), pa se ovo bira bez novog prevođenja.
+enum class ScheduleKind { Static, Dynamic, Guided };
+
+struct Schedule {
+    ScheduleKind kind  = ScheduleKind::Static;
+    int          chunk = 0; ///< 0 = zadano (static: jednaki blokovi; dynamic: 1; guided: 1)
+
+    bool operator==(const Schedule&) const = default;
+};
+
+/// "static", "dynamic", "dynamic,64", "guided,4" -> Schedule. Baca
+/// std::invalid_argument za nepoznat naziv ili chunk < 0.
+[[nodiscard]] Schedule parseSchedule(std::string_view text);
+
+/// Kratak naziv za CSV oznake: "static", "dyn64", "dyn", "guided4", ...
+[[nodiscard]] std::string scheduleTag(const Schedule& s);
+
+/// Postavlja raspodjelu za schedule(runtime) petlje (omp_set_schedule) u
+/// niti koja poziva. Bez OpenMP-a ne radi ništa.
+void setSchedule(const Schedule& s);
 
 /// Da li je biblioteka prevedena s OpenMP-om.
 [[nodiscard]] bool openmpEnabled();

@@ -115,5 +115,21 @@ void advectSediment(Grid& g, const Params& p, Field& sNext);
 void transportSedimentFlux(Grid& g, const Params& p, Field& sNext, Field& rate);
 void evaporate(Grid& g, const Params& p);
 
+/// Vrijeme po prolazu spojenog koraka [ms], sabira se preko poziva.
+struct FusedTimes {
+    double addWater = 0.0; ///< A: kiša + izvori
+    double flux     = 0.0; ///< B: fluks + udio sedimenta
+    double combined = 0.0; ///< C: transport + voda + erozija + isparavanje
+    double advect   = 0.0; ///< SL transport (samo uz SedimentTransport::SemiLagrangian)
+};
+
+/// Cijeli korak simulacije u jednoj paralelnoj regiji, s fazama spojenim u
+/// 3 prolaza kroz mrežu i 2 barijere (umjesto ~7 regija i 7 prolaza).
+/// Isti rezultat kao niz pojedinačnih kernela (bit-identično), ali manje
+/// sinhronizacije i manje saobraćaja s memorijom. Baferi kao kod
+/// pojedinačnih kernela (bNext, sNext, rate: g.cellCount() elemenata).
+void stepFused(Grid& g, const Params& p, std::span<const WaterSource> sources, Field& bNext,
+               Field& sNext, Field& rate, FusedTimes& times);
+
 } // namespace omp
 } // namespace erosion

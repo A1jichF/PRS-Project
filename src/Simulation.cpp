@@ -78,11 +78,28 @@ void Simulation::step()
     const bool slTransport =
         erosion && m_params.sedimentTransport == SedimentTransport::SemiLagrangian;
 
+    // Svaki korak, jer broj niti i raspodjela su postavke niti koja zove
+    // step(), a i druga simulacija u istoj niti ih je mogla promijeniti.
+    if (m_backend != Backend::Seq) {
+        parallel::setThreads(m_threads); // 0 vraća na zadano
+        parallel::setSchedule(m_schedule);
+    }
+
+    if (m_backend == Backend::OmpFused) {
+        omp::FusedTimes ft;
+        omp::stepFused(m_grid, m_params, m_sources, m_bScratch, m_sScratch, m_rateScratch, ft);
+        // Faze su spojene, pa se ne mogu mjeriti odvojeno (vidi PhaseTimings).
+        m_timings.addWater += ft.addWater;
+        m_timings.flux     += ft.flux;
+        m_timings.water    += ft.combined;
+        m_timings.advect   += ft.advect;
+        ++m_timings.steps;
+        ++m_stepCount;
+        m_time += m_params.dt;
+        return;
+    }
+
     const KernelSet& k = m_backend == Backend::Omp ? kOmpKernels : kSeqKernels;
-    // Svaki korak, jer broj niti je postavka niti koja zove step(), a i druga
-    // simulacija u istoj niti ga je mogla promijeniti. 0 vraća na zadano.
-    if (m_backend == Backend::Omp)
-        parallel::setThreads(m_threads);
 
     const auto t0 = Clock::now();
     k.addWater(m_grid, m_params, m_sources);

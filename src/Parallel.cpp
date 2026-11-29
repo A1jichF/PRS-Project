@@ -1,5 +1,9 @@
 #include "erosion/Parallel.h"
 
+#include <exception>
+#include <stdexcept>
+#include <string>
+
 #ifdef PRS_HAS_OPENMP
 #include <omp.h>
 #endif
@@ -68,6 +72,55 @@ void setThreads(int n)
     omp_set_num_threads(n > 0 ? n : kDefaultThreads);
 #else
     (void)n;
+#endif
+}
+
+Schedule parseSchedule(std::string_view text)
+{
+    Schedule         s;
+    std::string_view name = text;
+    if (const auto comma = text.find(','); comma != std::string_view::npos) {
+        name = text.substr(0, comma);
+        const std::string chunk(text.substr(comma + 1));
+        std::size_t       used = 0;
+        int               value = -1;
+        try {
+            value = std::stoi(chunk, &used);
+        } catch (const std::exception&) {
+            used = 0;
+        }
+        if (used != chunk.size() || chunk.empty() || value < 0)
+            throw std::invalid_argument("neispravan chunk u schedule: " + std::string(text));
+        s.chunk = value;
+    }
+    if (name == "static")       s.kind = ScheduleKind::Static;
+    else if (name == "dynamic") s.kind = ScheduleKind::Dynamic;
+    else if (name == "guided")  s.kind = ScheduleKind::Guided;
+    else
+        throw std::invalid_argument("nepoznat schedule: " + std::string(text) +
+                                    " (static, dynamic ili guided, opcionalno ,chunk)");
+    return s;
+}
+
+std::string scheduleTag(const Schedule& s)
+{
+    std::string tag = s.kind == ScheduleKind::Static    ? "static"
+                      : s.kind == ScheduleKind::Dynamic ? "dyn"
+                                                        : "guided";
+    if (s.chunk > 0)
+        tag += std::to_string(s.chunk);
+    return tag;
+}
+
+void setSchedule(const Schedule& s)
+{
+#ifdef PRS_HAS_OPENMP
+    const omp_sched_t kind = s.kind == ScheduleKind::Static    ? omp_sched_static
+                             : s.kind == ScheduleKind::Dynamic ? omp_sched_dynamic
+                                                               : omp_sched_guided;
+    omp_set_schedule(kind, s.chunk);
+#else
+    (void)s;
 #endif
 }
 
