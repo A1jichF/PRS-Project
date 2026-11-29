@@ -5,6 +5,7 @@
 #include "erosion/Diagnostics.h"
 #include "erosion/Grid.h"
 #include "erosion/ImageIO.h"
+#include "erosion/Parallel.h"
 #include "erosion/Params.h"
 #include "erosion/Scenarios.h"
 #include "erosion/Simulation.h"
@@ -268,6 +269,11 @@ int main(int argc, char** argv)
         std::printf("Mreža:          %d x %d (%zu ćelija), cellSize = %.3f\n",
                     sim.grid().width, sim.grid().height, sim.grid().cellCount(), sim.grid().cellSize);
         std::printf("Koraci:         %d x dt = %.4f s\n", steps, static_cast<double>(params.dt));
+        if (parallel::openmpEnabled())
+            std::printf("OpenMP:         %d (do %d niti, %d logičkih procesora)\n",
+                        parallel::openmpVersion(), parallel::maxThreads(), parallel::numProcs());
+        else
+            std::printf("OpenMP:         isključen\n");
 
         // ── Simulacija ───────────────────────────────────────────────────────
         float maxCfl = 0.0f;

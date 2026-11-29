@@ -12,6 +12,7 @@ endif()
 
 option(PRS_BUILD_APPS  "Build the erosion_cli program" ON)
 option(PRS_BUILD_TESTS "Build the tests"               ON)
+option(PRS_ENABLE_OPENMP "Build with OpenMP (paralelne verzije kernela)" ON)
 
 # MinGW (MSYS2): statički linkujemo C++ runtime. Inače .exe zavisi od
 # libstdc++-6.dll, a ako je na PATH-u prije MSYS2 neka druga verzija te DLL
@@ -30,9 +31,32 @@ add_library(erosion STATIC
     src/KernelsSeq.cpp
     src/Scenarios.cpp
     src/Simulation.cpp
+    src/Parallel.cpp
 )
 target_include_directories(erosion PUBLIC include)
 target_compile_features(erosion PUBLIC cxx_std_20)
+
+# ── OpenMP ──────────────────────────────────────────────────────────────────
+# PUBLIC: i programi/testovi koji linkuju `erosion` dobiju -fopenmp i libgomp.
+# Uz -static (MinGW, iznad) linkuje se libgomp.a, pa ni .exe ni prs_erosion.dll
+# ne zavise od libgomp-1.dll (renderer i dalje dobija jedan DLL).
+# Bez OpenMP-a (-DPRS_ENABLE_OPENMP=OFF) sve se prevodi i radi sekvencijalno.
+if(PRS_ENABLE_OPENMP)
+    find_package(OpenMP REQUIRED COMPONENTS CXX)
+    if(MINGW)
+        # Ne OpenMP::OpenMP_CXX: FindOpenMP tu stavlja punu putanju do
+        # libgomp.dll.a, pa -static ne pomaže i .exe traži libgomp-1.dll.
+        # S -fopenmp pri linkovanju GCC sam doda -lgomp, a uz -static uzme libgomp.a.
+        target_compile_options(erosion PUBLIC -fopenmp)
+        target_link_options(erosion PUBLIC -fopenmp)
+    else()
+        target_link_libraries(erosion PUBLIC OpenMP::OpenMP_CXX)
+    endif()
+    target_compile_definitions(erosion PUBLIC PRS_HAS_OPENMP=1)
+    message(STATUS "OpenMP ${OpenMP_CXX_VERSION}: uključen")
+else()
+    message(STATUS "OpenMP: isključen (PRS_ENABLE_OPENMP=OFF)")
+endif()
 
 if(MSVC)
     target_compile_options(erosion PRIVATE /W4 /permissive-)
@@ -104,7 +128,8 @@ if(PRS_BUILD_TESTS)
                                  tests/test_step6_evaporation.cpp
                                  tests/test_golden.cpp
                                  tests/test_bedrock.cpp
-                                 tests/test_river.cpp)
+                                 tests/test_river.cpp
+                                 tests/test_parallel.cpp)
     target_link_libraries(erosion_tests PRIVATE erosion)
     if(PRS_BUILD_DLL)
         # C API testovi idu kroz pravi DLL (ne kroz statičku biblioteku).
