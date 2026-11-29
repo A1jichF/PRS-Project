@@ -1,0 +1,172 @@
+// OpenMP, korak 1: kerneli iz erosion::omp moraju dati BIT-IDENTIČAN rezultat
+// kao erosion::seq, za svaki broj niti i svaku veličinu mreže.
+//
+// To vrijedi jer nijedna faza nema redukciju niti zavisnost od redoslijeda
+// obrade ćelija (vidi src/KernelsOmp.cpp), pa se ovdje ne koristi tolerancija.
+// Posebno su uključene mreže s manje redova nego niti (neke niti ne dobiju
+// posao), jedna kolona/jedan red (rubni slučajevi indeksa susjeda) i neparne
+// dimenzije (nejednaki blokovi redova).
+
+#include "TestFramework.h"
+
+#include "erosion/Bedrock.h"
+#include "erosion/Grid.h"
+#include "erosion/Kernels.h"
+#include "erosion/Parallel.h"
+#include "erosion/Params.h"
+#include "erosion/TerrainGen.h"
+
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+using namespace erosion;
+
+namespace {
+
+enum class Impl { Seq, Omp };
+
+/// Jedan korak simulacije istim redoslijedom kao Simulation::step, s izabranom
+/// implementacijom kernela. (Simulation dobija izbor backenda tek u koraku 2.)
+void stepWith(Impl impl, Grid& g, const Params& p, const std::vector<WaterSource>& sources,
+              Field& bScratch, Field& sScratch, Field& rateScratch)
+{
+    const bool flux = p.erosionEnabled && p.sedimentTransport == SedimentTransport::Flux;
+    const bool sl   = p.erosionEnabled && p.sedimentTransport == SedimentTransport::SemiLagrangian;
+
+    if (impl == Impl::Seq) {
+        seq::addWater(g, p, sources);
+        seq::computeFlux(g, p);
+        if (flux) seq::transportSedimentFlux(g, p, sScratch, rateScratch);
+        seq::updateWaterAndVelocity(g, p);
+        if (p.erosionEnabled) seq::erodeDeposit(g, p, bScratch);
+        if (sl) seq::advectSediment(g, p, sScratch);
+        seq::evaporate(g, p);
+    } else {
+        omp::addWater(g, p, sources);
+        omp::computeFlux(g, p);
+        if (flux) omp::transportSedimentFlux(g, p, sScratch, rateScratch);
+        omp::updateWaterAndVelocity(g, p);
+        if (p.erosionEnabled) omp::erodeDeposit(g, p, bScratch);
+        if (sl) omp::advectSediment(g, p, sScratch);
+        omp::evaporate(g, p);
+    }
+}
+
+struct Case {
+    int               width;
+    int               height;
+    SedimentTransport transport;
+    bool              bedrock;
+};
+
+Grid makeGrid(const Case& c)
+{
+    Grid g(c.width, c.height, 2.0f);
+    FbmSettings fbm;
+    fbm.seed = 7;
+    generateFbmTerrain(g, fbm, 80.0f);
+    // Neravnomjeran početni sloj vode, da fluks postoji od prvog koraka.
+    for (int y = 0; y < g.height; ++y)
+        for (int x = 0; x < g.width; ++x)
+            g.d[g.idx(x, y)] = 0.2f + 0.01f * static_cast<float>((x * 7 + y * 13) % 17);
+    if (c.bedrock)
+        setBedrockUniformSoil(g, 0.3f); // tanko tlo: erozija brzo dođe do stijene
+    return g;
+}
+
+Params makeParams(const Case& c)
+{
+    Params p;
+    p.rainRate          = 0.02f;
+    p.sedimentTransport = c.transport;
+    p.rockErodibility   = c.bedrock ? 0.05f : 0.0f;
+    return p;
+}
+
+Grid run(Impl impl, const Case& c, int steps)
+{
+    Grid         g = makeGrid(c);
+    const Params p = makeParams(c);
+    std::vector<WaterSource> sources;
+    sources.push_back({c.width / 2, c.height / 2, 3.0f, 1.5f});
+    sources.push_back({c.width / 2 + 1, c.height / 2, 2.0f, 1.0f}); // preklapa se s prvim
+
+    Field bScratch(g.cellCount(), 0.0f);
+    Field sScratch(g.cellCount(), 0.0f);
+    Field rateScratch(g.cellCount(), 0.0f);
+    for (int i = 0; i < steps; ++i)
+        stepWith(impl, g, p, sources, bScratch, sScratch, rateScratch);
+    return g;
+}
+
+/// true ako su polja identična bit po bit; inače ispiše prvu razliku.
+bool sameBits(const char* name, const Field& a, const Field& b, int threads, const Case& c)
+{
+    if (a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0)
+        return true;
+    for (std::size_t i = 0; i < a.size() && i < b.size(); ++i) {
+        if (std::memcmp(&a[i], &b[i], sizeof(float)) != 0) {
+            std::fprintf(stderr, "  %dx%d, %d niti: polje %s se razlikuje u ćeliji %zu (%.9g vs %.9g)\n",
+                         c.width, c.height, threads, name, i, static_cast<double>(a[i]),
+                         static_cast<double>(b[i]));
+            break;
+        }
+    }
+    return false;
+}
+
+void checkCase(const Case& c, int steps)
+{
+    const Grid ref = run(Impl::Seq, c, steps);
+    for (int threads : {1, 2, 3, 4, 7, 12}) {
+        parallel::setThreads(threads);
+        const Grid g = run(Impl::Omp, c, steps);
+        CHECK(sameBits("b", ref.b, g.b, threads, c));
+        CHECK(sameBits("d", ref.d, g.d, threads, c));
+        CHECK(sameBits("s", ref.s, g.s, threads, c));
+        CHECK(sameBits("r", ref.r, g.r, threads, c));
+        CHECK(sameBits("u", ref.u, g.u, threads, c));
+        CHECK(sameBits("v", ref.v, g.v, threads, c));
+        CHECK(sameBits("fL", ref.fL, g.fL, threads, c));
+        CHECK(sameBits("fR", ref.fR, g.fR, threads, c));
+        CHECK(sameBits("fT", ref.fT, g.fT, threads, c));
+        CHECK(sameBits("fB", ref.fB, g.fB, threads, c));
+    }
+    parallel::setThreads(0);
+}
+
+} // namespace
+
+TEST(omp_bit_identican_flux_transport)
+{
+    checkCase({96, 96, SedimentTransport::Flux, false}, 100);
+}
+
+TEST(omp_bit_identican_semi_lagrangian)
+{
+    checkCase({96, 96, SedimentTransport::SemiLagrangian, false}, 100);
+}
+
+TEST(omp_bit_identican_sa_stijenom)
+{
+    checkCase({96, 96, SedimentTransport::Flux, true}, 100);
+}
+
+TEST(omp_bit_identican_neparne_dimenzije)
+{
+    checkCase({37, 53, SedimentTransport::Flux, true}, 60);
+    checkCase({53, 37, SedimentTransport::SemiLagrangian, false}, 60);
+}
+
+TEST(omp_bit_identican_manje_redova_nego_niti)
+{
+    // 3 reda, a do 12 niti: većina niti ne dobije nijedan red.
+    checkCase({40, 3, SedimentTransport::Flux, true}, 40);
+}
+
+TEST(omp_bit_identican_jedan_red_i_kolona)
+{
+    checkCase({64, 1, SedimentTransport::Flux, false}, 40);
+    checkCase({1, 64, SedimentTransport::SemiLagrangian, false}, 40);
+}

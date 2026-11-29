@@ -99,4 +99,21 @@ void transportSedimentFlux(Grid& g, const Params& p, Field& sNext, Field& rate);
 void evaporate(Grid& g, const Params& p);
 
 } // namespace seq
+
+/// OpenMP verzija (src/KernelsOmp.cpp): isti potpisi i ista matematika po
+/// ćeliji kao `seq`, posao podijeljen po redovima mreže između niti. Rezultat
+/// je bit-identičan sekvencijalnom za svaki broj niti (tests/test_omp.cpp).
+/// Broj niti: parallel::setThreads (erosion/Parallel.h) ili OMP_NUM_THREADS.
+/// Bez OpenMP-a (PRS_ENABLE_OPENMP=OFF) radi sekvencijalno.
+namespace omp {
+
+void addWater(Grid& g, const Params& p, std::span<const WaterSource> sources);
+void computeFlux(Grid& g, const Params& p);
+void updateWaterAndVelocity(Grid& g, const Params& p);
+void erodeDeposit(Grid& g, const Params& p, Field& bNext);
+void advectSediment(Grid& g, const Params& p, Field& sNext);
+void transportSedimentFlux(Grid& g, const Params& p, Field& sNext, Field& rate);
+void evaporate(Grid& g, const Params& p);
+
+} // namespace omp
 } // namespace erosion

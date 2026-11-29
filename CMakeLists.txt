@@ -29,6 +29,7 @@ add_library(erosion STATIC
     src/ImageIO.cpp
     src/Diagnostics.cpp
     src/KernelsSeq.cpp
+    src/KernelsOmp.cpp
     src/Scenarios.cpp
     src/Simulation.cpp
     src/Parallel.cpp
@@ -56,6 +57,10 @@ if(PRS_ENABLE_OPENMP)
     message(STATUS "OpenMP ${OpenMP_CXX_VERSION}: uključen")
 else()
     message(STATUS "OpenMP: isključen (PRS_ENABLE_OPENMP=OFF)")
+    # Bez -fopenmp GCC upozorava na svaki #pragma omp (-Wunknown-pragmas iz -Wall).
+    if(NOT MSVC)
+        target_compile_options(erosion PRIVATE -Wno-unknown-pragmas)
+    endif()
 endif()
 
 if(MSVC)
@@ -129,7 +134,8 @@ if(PRS_BUILD_TESTS)
                                  tests/test_golden.cpp
                                  tests/test_bedrock.cpp
                                  tests/test_river.cpp
-                                 tests/test_parallel.cpp)
+                                 tests/test_parallel.cpp
+                                 tests/test_omp.cpp)
     target_link_libraries(erosion_tests PRIVATE erosion)
     if(PRS_BUILD_DLL)
         # C API testovi idu kroz pravi DLL (ne kroz statičku biblioteku).
