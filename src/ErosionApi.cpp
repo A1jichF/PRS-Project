@@ -34,11 +34,18 @@ thread_local std::string tLastError;
 void setError(std::string msg) { tLastError = std::move(msg); }
 void clearError() { tLastError.clear(); }
 
-/// Značenje `threads` iz prs_erosion_set_threads: 1 = seq, > 1 = omp s n niti,
-/// <= 0 = omp sa zadanim brojem niti.
+/// Značenje `threads` iz prs_erosion_set_threads: 1 = seq, > 1 = OpenMP s n
+/// niti, <= 0 = OpenMP sa zadanim brojem niti. OpenMP = najbrža izmjerena
+/// varijanta: spojeni korak s guided raspodjelom (bench/results/
+/// omp_fused_summary.csv, omp_schedule_summary.csv); rezultat je isti.
 void applyThreads(erosion::Simulation& s, int threads)
 {
-    s.setBackend(threads == 1 ? erosion::Backend::Seq : erosion::Backend::Omp);
+    if (threads == 1) {
+        s.setBackend(erosion::Backend::Seq);
+    } else {
+        s.setBackend(erosion::Backend::OmpFused);
+        s.setSchedule({erosion::parallel::ScheduleKind::Guided, 0});
+    }
     s.setThreads(threads > 1 ? threads : 0);
 }
 
@@ -47,6 +54,7 @@ void copyExecution(const erosion::Simulation& from, erosion::Simulation& to)
 {
     to.setBackend(from.backend());
     to.setThreads(from.threads());
+    to.setSchedule(from.schedule());
 }
 
 PrsErosionParams toC(const erosion::Params& p)
