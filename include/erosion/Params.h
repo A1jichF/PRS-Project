@@ -26,12 +26,13 @@ struct Params {
     /// A, poprečni presjek cijevi. Napomena: brzina talasa u pipe modelu ne
     /// zavisi od stvarne dubine vode, nego se ponaša kao da je dubina A / l.
     float pipeArea = 1.0f;
-    /// Trenje u toku [1/s]: stari fluks se svaki korak pomnoži s
-    /// max(0, 1 - fluxDamping * dt) prije dodavanja ubrzanja od razlike
-    /// visina. Mei-jev model (0, zadano) nema nikakvo prigušenje, pa talasi u
-    /// jezerima nikad ne zamru; njihova lažna brzina onda erodira dno ispod
-    /// duboke vode, što pravi nove talase (nazubljena, "skakutava" voda).
-    /// Trenje ih priguši (README, "Trenje u toku").
+    /// Prigušenje talasa [1/s] (src/PipeFlux.h): kad razlika visina djeluje
+    /// PROTIV toka (voda zbog inercije ide uzbrdo, talas se ljulja), stari
+    /// fluks se pomnoži s max(0, 1 - fluxDamping * dt). Tok niz nagib se ne
+    /// usporava, pa rijeke teku jednako brzo. Mei-jev model (0, zadano) nema
+    /// prigušenja: talasi u dubokim jezerima nikad ne zamru, njihova lažna
+    /// brzina erodira dno, a promjena dna pravi nove talase (nazubljena,
+    /// "skakutava" voda). 1.0 to smiri (README, "Prigušenje talasa").
     float fluxDamping = 0.0f;
 
     // ── Voda ─────────────────────────────────────────────────────────────────

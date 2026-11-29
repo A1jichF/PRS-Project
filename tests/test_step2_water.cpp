@@ -260,11 +260,11 @@ TEST(simulacija_broji_korake_i_vrijeme)
     CHECK(sim.timings().steps == 0);
 }
 
-TEST(trenje_smiruje_talase_i_cuva_vodu)
+TEST(prigusenje_smiruje_talase_i_cuva_vodu)
 {
     // Ravan bazen, voda 2 m sa šahovskim poremećajem ±0,2 (talas na skali
-    // jedne ćelije, kao "piramide" u dubokom jezeru). Bez trenja ne zamre
-    // (Mei-jev model nema prigušenja); s trenjem se površina izravna.
+    // jedne ćelije, kao "piramide" u dubokom jezeru). Bez prigušenja ne
+    // zamre (Mei-jev model ga nema); s prigušenjem se površina izravna.
     auto run = [](float damping, double* water0, double* water1) {
         Grid g(64, 64, 2.0f);
         for (int y = 0; y < g.height; ++y)
@@ -289,12 +289,38 @@ TEST(trenje_smiruje_talase_i_cuva_vodu)
         return s / (62.0 * 62.0);
     };
     double w0, w1, v0, v1;
-    const double calm  = run(0.5f, &v0, &v1);
+    const double calm  = run(1.0f, &v0, &v1);
     const double waves = run(0.0f, &w0, &w1);
-    CHECK(waves > 0.01);          // bez trenja šahovski talas ostaje
-    CHECK(calm < 0.001 * waves);  // s trenjem površina ravna
-    CHECK_NEAR(v1, v0, 1e-5 * v0); // trenje ne mijenja količinu vode
+    CHECK(waves > 0.01);           // bez prigušenja šahovski talas ostaje
+    CHECK(calm < 0.01 * waves);    // s prigušenjem površina ravna
+    CHECK_NEAR(v1, v0, 1e-5 * v0); // prigušenje ne mijenja količinu vode
     CHECK_NEAR(w1, w0, 1e-5 * w0);
-    if (!(calm < 0.001 * waves))
-        std::fprintf(stderr, "  nazubljenost: s trenjem %g, bez %g\n", calm, waves);
+    if (!(calm < 0.01 * waves))
+        std::fprintf(stderr, "  nazubljenost: s prigusenjem %g, bez %g\n", calm, waves);
+}
+
+TEST(prigusenje_ne_usporava_vodu_niz_nagib)
+{
+    // Prigušuje se samo tok protiv nagiba (ljuljanje, penjanje uzbrdo).
+    // Voda koja se sliva niz padinu mora ići jednako brzo kao bez njega:
+    // stub vode na ravnom terenu, front se širi samo niz nagib površine.
+    auto frontRadius = [](float damping) {
+        Grid g(96, 96, 2.0f);
+        setupDamBreak(g, 0.0f, 4.0f, 6);
+        Params p;
+        p.evaporationRate = 0.0f;
+        p.erosionEnabled  = false;
+        p.fluxDamping     = damping;
+        Simulation sim(std::move(g), p);
+        sim.run(100); // 2 s: front još nije stigao do zidova
+        int radius = 0;
+        for (int x = 48; x < 96; ++x)
+            if (sim.grid().d[sim.grid().idx(x, 48)] > 0.01f)
+                radius = x - 48;
+        return radius;
+    };
+    const int free   = frontRadius(0.0f);
+    const int damped = frontRadius(1.0f);
+    CHECK(free > 8);
+    CHECK(damped >= free - 1); // isti front (do jedne ćelije)
 }

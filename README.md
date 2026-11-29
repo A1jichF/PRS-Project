@@ -375,22 +375,24 @@ fBm 256², kiša 0,005 i isparavanje 0,015 (kao u rendereru), 20 000 koraka; "iz
 
 Termalna erozija uklanja mrežu uskih kanala (a obruši i najstrmije padine početnog terena), uz cijenu oko 2× sporijeg koraka: ima 8 susjeda i dva dodatna prolaza.
 
-### Trenje u toku (prigušenje talasa)
+### Prigušenje talasa
 
-Mei-jev virtual pipe model **nema nikakvo prigušenje**: fluks se samo ubrzava razlikom visina, pa talasi u jezerima nikad ne zamru. Uz kišu bez isparavanja teren se puni i nastaju duboka jezera, i tada se pojavi povratna sprega: talasi daju lažnu brzinu u mirnoj vodi → ta brzina erodira i taloži dno → svaka promjena dna odmah pomjeri površinu (`h = b + d`) → novi talasi. Površina postaje nazubljena ("piramide" koje skakuću), i to sve više s vremenom. Manji `dt` ne pomaže (nije numerička nestabilnost koraka); bez erozije je voda mirna.
+Mei-jev virtual pipe model **nema nikakvo prigušenje**: fluks se samo ubrzava razlikom visina, pa talasi u jezerima nikad ne zamru, a voda zbog inercije "preskače" i penje se uz padine. Uz kišu bez isparavanja teren se puni i nastaju duboka jezera, i tada se pojavi povratna sprega: talasi daju lažnu brzinu u mirnoj vodi → ta brzina erodira i taloži dno → svaka promjena dna odmah pomjeri površinu (`h = b + d`) → novi talasi. Površina postaje nazubljena ("piramide" koje skakuću), i to sve više s vremenom. Manji `dt` ne pomaže (nije nestabilnost koraka); bez erozije je voda mirna.
 
-Zato je dodano trenje: stari fluks se svaki korak pomnoži s `max(0, 1 − fluxDamping·dt)` prije dodavanja ubrzanja (linearno trenje o dno). `Params::fluxDamping` je po defaultu **0** (bit-identično Mei-ju, golden test isti); CLI `--damping F`, C API `PrsErosionParams.fluxDamping`; renderer koristi 0,5.
+**Prvi pokušaj, obično trenje** (stari fluks se svaki korak smanji) smirio je jezera, ali je usporio i svu tekuću vodu: trenje ograničava brzinu toka, pa se kod jakog izvora voda gomilala u brdo (14,7 m kod izvora rijeke, umjesto 0,64) i sporo se slivala. Zato je zamijenjeno.
 
-fBm 256², kiša 0,01, **isparavanje 0**, erozija + termalna, 400 s; nazubljenost površine (prosjek `|h − prosjek 4 susjeda|`) u vodi dubljoj od 2:
+**Rješenje: prigušenje samo protiv nagiba** ([src/PipeFlux.h](src/PipeFlux.h)). Stari fluks se pomnoži s `max(0, 1 − fluxDamping·dt)` samo kad razlika visina djeluje **protiv** toka (`a < 0`): to je upravo ljuljanje talasa i penjanje uzbrdo. Voda koja teče niz nagib se ne usporava. `Params::fluxDamping` je po defaultu **0** (bit-identično Mei-ju, golden test isti); CLI `--damping F`, C API `PrsErosionParams.fluxDamping`; renderer koristi **1,0**.
 
-| trenje [1/s] | nazubljenost | brzina u jezeru | ukupna erozija |
+fBm 256², erozija + termalna. Rijeka: scenarij `river`, izvor 2,0, bez kiše, 100 s (dubina vode kod izvora i najdalji red do kojeg je voda stigla). Jezero: kiša 0,01, **isparavanje 0**, 400 s, nazubljenost površine (prosjek `|h − prosjek 4 susjeda|`) u vodi dubljoj od 2:
+
+| | dubina kod izvora | doseg rijeke | jezero: nazubljenost |
 |---|---|---|---|
-| 0 (Mei) | **1,80** i raste | 0,50 | 100 % |
-| 0,25 | 0,001 | 0,09 | −9 % |
-| **0,5** | **0,001** | 0,08 | −15 % |
-| 1 | 0,001 | 0,06 | −23 % |
+| bez prigušenja (Mei) | 0,64 | 249 | **1,80** i raste |
+| obično trenje 0,5 (odbačeno) | **14,7** | 205 | 0,001 |
+| **prigušenje protiv nagiba 1,0** | 1,81 | **249** | **0,004** |
+| prigušenje protiv nagiba 3,0 | 2,59 | 249 | 0,005 |
 
-Isti problem postoji i uz isparavanje 0,015 (nazubljenost 1,39, ali na manje dubokih ćelija), a trenje 0,5 ga i tu uklanja (0,006).
+Uz 1,0 rijeka stiže jednako daleko i jednako brzo kao bez prigušenja, a jezero je mirno. Kod izvora je voda malo dublja nego u Mei-ju jer se više ne penje uz obale korita. Testovi: šahovski talas na ravnom bazenu nestaje, a front vode koja se sliva iz stuba ide jednako brzo kao bez prigušenja ([tests/test_step2_water.cpp](tests/test_step2_water.cpp)).
 
 ## Način rada
 
