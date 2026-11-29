@@ -1,0 +1,16 @@
+# build/micro_limits.exe, 2026-11-29, punjac, Best performance, zatvorene aplikacije
+# OMP_WAIT_POLICY=active, GOMP_SPINCOUNT=infinite i OMP_PROC_BIND ne mijenjaju regiju ni barijeru
+# (libgomp na MinGW-u: barijera preko OS semafora, affinity nije podrzan).
+OpenMP 202111, 12 logickih procesora
+
+niti | racunanje static  S    | racunanje dynamic S    | RAM GB/s | regija us | barijera us
+-----+------------------------+------------------------+----------+-----------+------------
+   1 |     34.82 ms    1.00x |     34.95 ms    1.00x |     14.0 |      5.18 |       0.01
+   2 |     18.75 ms    1.86x |     18.33 ms    1.91x |     15.9 |     25.96 |      11.17
+   4 |     12.97 ms    2.68x |     11.57 ms    3.02x |     17.8 |     30.20 |      17.52
+   6 |      9.21 ms    3.78x |      8.28 ms    4.22x |     16.3 |     39.31 |      28.40
+   8 |      7.96 ms    4.37x |      6.59 ms    5.30x |     16.6 |     41.89 |      34.92
+  10 |      6.42 ms    5.43x |      5.31 ms    6.59x |     15.8 |     43.69 |      41.22
+  12 |      5.46 ms    6.38x |      4.48 ms    7.80x |     16.0 |     45.95 |      47.74
+
+S = ubrzanje prema 1 niti. RAM: triad, 3 niza po 64 MB (2 citanja + 1 upis).

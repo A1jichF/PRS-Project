@@ -123,6 +123,15 @@ endif()
 if(PRS_BUILD_APPS)
     add_executable(erosion_cli apps/erosion_cli/main.cpp)
     target_link_libraries(erosion_cli PRIVATE erosion)
+
+    # Granice mašine za OpenMP (računanje, RAM, cijena regije/barijere).
+    if(PRS_ENABLE_OPENMP)
+        add_executable(micro_limits bench/micro_limits.cpp)
+        target_link_libraries(micro_limits PRIVATE erosion) # samo zbog -fopenmp / libgomp
+        if(NOT MSVC)
+            target_compile_options(micro_limits PRIVATE -fno-math-errno)
+        endif()
+    endif()
 endif()
 
 # ── Testovi ─────────────────────────────────────────────────────────────────
