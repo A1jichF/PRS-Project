@@ -19,3 +19,14 @@ Samostalan PDF o fazi A: po dva VTune Hotspots runa prije i poslije optimizacije
 ```powershell
 python docs\izvor_pdf\make_pdf_optimizacija.py docs\PRS_VTune_optimizacija.pdf
 ```
+
+# Izvor za PRS_OpenMP.pdf
+
+OpenMP paralelizacija: šta je urađeno, mjerenja, granice mašine i zaključci. Brojke se
+čitaju direktno iz `bench/results/omp_summary.csv`, `omp_fused_summary.csv`,
+`omp_schedule_summary.csv` i `micro_limits.txt`, pa PDF uvijek odgovara commitovanim
+mjerenjima. `shot_omp_threads.jpg` je screenshot scene u rendereru (slider *Threads*).
+
+```powershell
+python docs\izvor_pdf\make_pdf_omp.py docs\PRS_OpenMP.pdf
+```

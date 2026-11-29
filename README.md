@@ -11,6 +11,7 @@ Pregledi urađenog za tim (folder [docs/](docs/)):
 - [PRS_pregled_uradjenog.pdf](docs/PRS_pregled_uradjenog.pdf): sekvencijalna verzija, koraci 1–6, T_seq (8. 11. 2026).
 - [PRS_stijena_rijeka_DLL.pdf](docs/PRS_stijena_rijeka_DLL.pdf): stijena i riječna korita, DLL za engine, VTune profil (10. 11. 2026). Izvor: [docs/izvor_pdf/](docs/izvor_pdf/).
 - [VTune_sekvencijalna.md](docs/VTune_sekvencijalna.md): sva VTune mjerenja sekvencijalne verzije prije optimizacije, zaključci i plan.
+- [PRS_OpenMP.pdf](docs/PRS_OpenMP.pdf): OpenMP paralelizacija, mjerenja i zaključci (29. 11. 2026). Ukratko i ovdje, u sekciji [OpenMP paralelizacija](#openmp-paralelizacija).
 
 Folder [Izvori/](Izvori/) sadrži naučne radove, linkove i ostale dokumente projekta.
 
@@ -84,6 +85,9 @@ build/erosion_cli --size 256 --rain 0.02 --steps 3000 --soil-depth 0.5 --soil-ou
 # rijeka u koritu od stijene, pa ista rijeka bez stijene (korito se usijeca)
 build/erosion_cli --scenario river --steps 10000 --diff-out diff.pgm
 build/erosion_cli --scenario river --steps 10000 --diff-out diff.pgm --no-bedrock
+
+# OpenMP: spojeni korak, 8 niti, guided raspodjela (rezultat isti kao seq)
+build/erosion_cli --size 512 --rain 0.02 --steps 300 --backend omp-fused --threads 8 --schedule guided
 ```
 
 Na Windowsu s MSYS2 (UCRT64) GCC-om programi se linkuju statički (`-static`), pa rade i kad MSYS2 nije na PATH-u.
@@ -129,6 +133,7 @@ Engine ne sadrži naš izvorni kod, nego samo gotov DLL s C interfejsom, kako bi
 
 - **Interfejs:** [include/prs_erosion.h](include/prs_erosion.h) je čisti C (neprozirni `PrsErosion*` handle i `float` nizovi), pa DLL ne zavisi od kompajlera kojim se gradi engine. Wrapper je u [src/ErosionApi.cpp](src/ErosionApi.cpp).
 - **Verzija API-ja 2:** uz simulaciju, DLL izlaže stijenu (`prs_erosion_set_bedrock`, `prs_erosion_set_soil_depth`, `prs_erosion_set_uniform_soil`, `prs_erosion_bedrock`), tvrdoću (`rockErodibility` u parametrima) i scenarij rijeke (`prs_erosion_setup_river`). Program provjerava `prs_erosion_api_version()`, pa stari DLL i novi header ne mogu tiho raditi zajedno.
+- **Niti (OpenMP):** `prs_erosion_set_threads(sim, n)`: 1 = sekvencijalno (zadano), n > 1 = OpenMP s n niti, n ≤ 0 = sve niti; uz to `prs_erosion_get_threads` i `prs_erosion_max_threads`. Koristi se najbrža izmjerena varijanta (spojeni korak, `guided`), a rezultat je bit-identičan. Funkcije su samo dodane, pa verzija API-ja ostaje 2. OpenMP runtime (libgomp) je statički u DLL-u, pa je i dalje dovoljan jedan DLL.
 - **Sadržaj:** DLL je ista statička biblioteka `erosion` s tankim omotačem. Test `capi_dll_bit_identican_statickoj_biblioteci` provjerava da su rezultati kroz DLL bit-identični. C++ runtime je statički linkovan, pa DLL zavisi samo od sistemskih DLL-ova Windowsa.
 - **Pravljenje paketa za engine** (`include/`, `bin/prs_erosion.dll`, `lib/`):
 
@@ -141,14 +146,12 @@ cmake --install build --prefix ..\opengl-forward-renderer\external\prs-erosion
 
 ### Profilisanje (Intel VTune)
 
-[bench/vtune.ps1](bench/vtune.ps1) gradi poseban build za profilisanje (`build-vtune`: iste optimizacije kao Release, `-O3`, plus simboli `-g`), pokreće `erosion_cli` pod VTune-om vezan za CPU 0 i izvozi izvještaje u `vtune
-eports\<tag>\` (sažetak, funkcije, linije koda, top-down, uslovi mjerenja). Sirovi rezultat za VTune GUI ostaje u `vtune
-esults\<tag>\` (nije u gitu).
+[bench/vtune.ps1](bench/vtune.ps1) gradi poseban build za profilisanje (`build-vtune`: iste optimizacije kao Release, `-O3`, plus simboli `-g`), pokreće `erosion_cli` pod VTune-om vezan za CPU 0 i izvozi izvještaje u `vtune\reports\<tag>\` (sažetak, funkcije, linije koda, top-down, uslovi mjerenja). Sirovi rezultat za VTune GUI ostaje u `vtune\results\<tag>\` (nije u gitu).
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File benchtune.ps1 -Analysis hotspots -Size 512
-powershell -ExecutionPolicy Bypass -File benchtune.ps1 -Analysis hotspots -Size 2048
-powershell -ExecutionPolicy Bypass -File benchtune.ps1 -Analysis uarch -Size 512     # traži sampling drajver
+powershell -ExecutionPolicy Bypass -File bench\vtune.ps1 -Analysis hotspots -Size 512
+powershell -ExecutionPolicy Bypass -File bench\vtune.ps1 -Analysis hotspots -Size 2048
+powershell -ExecutionPolicy Bypass -File bench\vtune.ps1 -Analysis uarch -Size 512     # traži sampling drajver
 ```
 
 - MinGW GCC pravi DWARF simbole, a VTune 2026 ih čita: imena funkcija i linije koda se vide bez prelaska na Clang/MSVC.
@@ -184,6 +187,7 @@ cd build\test-app
 - `C:\msys64\ucrt64\bin` mora biti na PATH-u, kao za build ovog projekta.
 - U aplikaciji je scena **zadnja u listi** (tipka **6** bez Bistro asseta, inače **7**; tačan broj ispiše se u konzoli: `Press N for Erosion (PRS)`). Kamera se pomjera s WASD i mišem, a **TAB** oslobađa miš za UI. Kontrole simulacije su u lijevom panelu, tab **"Terr"**.
 
+- Slider **Threads** u sekciji *Simulation* bira broj niti simulacije (1 = sekvencijalno, zadano 8, najbrže izmjereno na 256²). U *Stats* se vidi vrijeme koraka (*Sim step*).
 - Stijena se podešava u sekciji **Bedrock** istog taba: gdje je stijena (nigdje, ispod jednakog sloja tla, ili prema maski stijene iz generatora enginea), debljina tla i tvrdoća. Dugme **River scenario** prebacuje na dolinu s koritom od stijene.
 - Boje u prikazu dolaze iz stanja simulacije: gola stijena se crta kao stijena (blokovi s pukotinama, lišaj, slojevi na strminama), tanko tlo iznad stijene kao kamenje, erodirano tlo crvenkasto-smeđe, nanosi kao svijetli mulj i pijesak, a mokro tlo tamnije. Voda je osvijetljena (odsjaj sunca, refleksija neba, talasići u smjeru toka), boja zavisi od dubine, a mutna je i smeđa gdje nosi sediment.
 
@@ -199,15 +203,91 @@ Detalji (DLL, kontrole, šta se dešava u svakom frameu): [docs/erosion.md u for
 | [include/erosion/TerrainGen.h](include/erosion/TerrainGen.h) | Deterministički fBm generator terena. |
 | [include/erosion/ImageIO.h](include/erosion/ImageIO.h) | Čitanje i pisanje PGM-a (8 i 16 bita). |
 | [include/erosion/Diagnostics.h](include/erosion/Diagnostics.h) | Ukupna masa vode i materijala, min/max, poređenje polja, CFL. |
-| [include/erosion/Kernels.h](include/erosion/Kernels.h) | Kerneli po fazama (`seq::addWater`, `seq::computeFlux`, `seq::updateWaterAndVelocity`). |
-| [include/erosion/Simulation.h](include/erosion/Simulation.h) | Poziva kernele redom i mjeri vrijeme po fazi. |
+| [include/erosion/Kernels.h](include/erosion/Kernels.h) | Kerneli po fazama: `seq::` (referentni, [KernelsSeq.cpp](src/KernelsSeq.cpp)) i `omp::` (OpenMP, [KernelsOmp.cpp](src/KernelsOmp.cpp)), plus `omp::stepFused` (cijeli korak u 3 prolaza). |
+| [include/erosion/Parallel.h](include/erosion/Parallel.h) | Broj niti i raspodjela (`schedule`) za OpenMP; radi i bez OpenMP-a. |
+| [include/erosion/Simulation.h](include/erosion/Simulation.h) | Poziva kernele redom i mjeri vrijeme po fazi; bira backend (`Seq`, `Omp`, `OmpFused`), broj niti i raspodjelu. |
 | [include/erosion/Scenarios.h](include/erosion/Scenarios.h) | Početna stanja: mirno jezero, punjenje do nivoa, dam-break, rijeka u koritu od stijene. |
 | [include/prs_erosion.h](include/prs_erosion.h) | C interfejs za DLL (`prs_erosion.dll`), koji koristi engine. |
 | [apps/erosion_cli/](apps/erosion_cli/) | Komandna linija: generisanje i učitavanje terena (kasnije i simulacija). |
 | [tests/](tests/) | Testovi bez vanjskih zavisnosti. |
-| [bench/](bench/) | Skripte za mjerenje i rezultati (`bench/results/*.csv`). |
+| [bench/](bench/) | Skripte za mjerenje (`bench_seq.ps1`, `bench_omp.ps1`), mikro-test granica mašine (`micro_limits.cpp`) i rezultati (`bench/results/`). |
 
 Biblioteka `erosion` ne zavisi ni od kakve grafike, pa se kasnije može uključiti u [opengl-forward-renderer](https://github.com/bakir004/opengl-forward-renderer) kao zasebna scena.
+
+## OpenMP paralelizacija
+
+### Zašto se korak može paralelizovati
+
+Svaka faza piše samo polja **vlastite ćelije**, a od susjeda čita samo polja koja se u toj fazi ne mijenjaju (ili su u drugom baferu, double buffering). U koraku nema redukcija ni zavisnosti od redoslijeda obrade ćelija, pa je OpenMP rezultat **bit-identičan** sekvencijalnom za svaki broj niti i svaku raspodjelu. To provjerava [tests/test_omp.cpp](tests/test_omp.cpp): svih 10 polja, 1–12 niti, `static`/`dynamic`/`guided`, neparne dimenzije, mreže s manje redova nego niti. Test pada ako se ukloni ijedna potrebna barijera (provjereno).
+
+| Faza | Čita od susjeda | Piše |
+|---|---|---|
+| fluks | `b`, `d` (ne mijenjaju se) | svoj fluks |
+| transport, prolaz 1 / 2 | – / fluks, `r`, stari `s` | svoj `r` / `sNext` |
+| voda + brzina | fluks (ne mijenja se) | svoje `d`, `u`, `v` |
+| erozija | stari `b` | `bNext`, svoje `s`, `r` (stijena) |
+| kiša, isparavanje | – | svoje `d` |
+
+Posao se dijeli **po redovima mreže**; unutrašnja petlja po `x` ostaje netaknuta (za kasniji SIMD). Izvori vode se dodaju red po red, istim redoslijedom kao u `seq`, pa ni preklopljeni izvori ne prave data race.
+
+### Dvije varijante (backenda)
+
+- **`omp`** ([KernelsOmp.cpp](src/KernelsOmp.cpp)): isti kerneli kao `seq`, svaki sa svojim `#pragma omp parallel for`. Oko 7 tačaka sinhronizacije i 7 prolaza kroz memoriju po koraku.
+- **`omp-fused`** (`omp::stepFused`): cijeli korak u **jednoj paralelnoj regiji**, s 3 prolaza i 2 barijere:
+  - **A:** kiša + izvori (fluks treba `d` susjeda poslije kiše),
+  - **B:** fluks + udio sedimenta `r` (zavisi samo od vlastitog fluksa),
+  - **C:** transport (prolaz 2) + voda + erozija + isparavanje, sve za istu ćeliju zaredom. U C niko ne piše ono što susjedi čitaju.
+
+Sve petlje koriste `schedule(runtime)`, pa se raspodjela bira pri pokretanju (`--schedule`, `Simulation::setSchedule`).
+
+```sh
+build/erosion_cli ... --backend seq|omp|omp-fused --threads N --schedule static|dynamic[,N]|guided[,N]
+powershell -ExecutionPolicy Bypass -File bench\bench_omp.ps1 -Backends omp,omp-fused -Schedules "static;guided"
+build/micro_limits     # granice mašine: računanje, RAM, cijena regije/barijere
+```
+
+[bench/bench_omp.ps1](bench/bench_omp.ps1) mjeri `seq` (vezan za CPU 0) i sve OpenMP varijante **u istoj sesiji**, isprepletenim redoslijedom, 5 ponavljanja, medijan. Uslovi su isti kao za `T_seq` (punjač, "Best performance", zatvorene aplikacije); skripta odbija drugačije.
+
+### Rezultati
+
+i7-1355U (2 P + 8 E jezgara, 12 niti), GCC 16.2 `-O3`, scenarij kao za `T_seq`. Ubrzanje `S = T_seq / T_p`, efikasnost `E = S / p`. Najbolje izmjereno po veličini (kolona `omp` je iz prvog mjerenja, [omp_summary](bench/results/omp_summary.csv); `T_seq` i ostale kolone iz mjerenja raspodjela, [omp_schedule](bench/results/omp_schedule_summary.csv)):
+
+| N | T_seq | `omp` | `omp-fused`, static | `omp-fused`, najbolja raspodjela |
+|---|---|---|---|---|
+| 256² | 1,01 ms | 1,47× (6 niti) | 2,09× (10) | **2,23×** (`guided`, 8 niti, 0,45 ms) |
+| 512² | 3,40 ms | 2,10× (10) | 2,68× (12) | **2,73×** (`dynamic,4`, 12 niti, 1,25 ms) |
+| 1024² | 12,4 ms | 1,25× (4) | 1,71× (4) | **1,77×** (`dynamic,4`, 4 niti, 7,0 ms) |
+| 2048² | 58,9 ms | 1,38× (2) | 2,05× (4) | **2,05×** (`dynamic,4`, 4 niti, 28,8 ms) |
+
+`omp-fused` s `guided` raspodjelom, po broju niti (S / E):
+
+| N | 2 | 4 | 6 | 8 | 10 | 12 |
+|---|---|---|---|---|---|---|
+| 256² | 1,54 / 0,77 | 1,92 / 0,48 | 2,12 / 0,35 | **2,23** / 0,28 | 2,08 / 0,21 | 1,99 / 0,17 |
+| 512² | 1,52 / 0,76 | 2,07 / 0,52 | 2,28 / 0,38 | 2,65 / 0,33 | **2,67** / 0,27 | 2,57 / 0,21 |
+| 1024² | 1,62 / 0,81 | **1,73** / 0,43 | 1,73 / 0,29 | 1,64 / 0,21 | 1,59 / 0,16 | 1,56 / 0,13 |
+| 2048² | 1,90 / 0,95 | **2,04** / 0,51 | 2,03 / 0,34 | 1,76 / 0,22 | 1,88 / 0,19 | 1,85 / 0,15 |
+
+Sirovi podaci i sažeci: [omp](bench/results/omp_summary.csv) (prvo mjerenje), [omp_fused](bench/results/omp_fused_summary.csv) (`omp` vs `omp-fused`), [omp_schedule](bench/results/omp_schedule_summary.csv) (raspodjele). Svaka tabela/sažetak ima vlastiti `T_seq` iz iste sesije; između sesija se `T_seq` razlikuje do ~5 %. Rasipanje višenitnih mjerenja je veće nego kod `seq` (često 10–30 %), jer niti nisu vezane za jezgra (vidi ispod), pa se navode medijani.
+
+### Granice mašine ([micro_limits.cpp](bench/micro_limits.cpp), [rezultati](bench/results/micro_limits.txt))
+
+| Mjerenje | 1 nit | 12 niti |
+|---|---|---|
+| čisto računanje (sqrt/div, bez memorije), `static` / `dynamic` | 1× | 6,4× / 7,8× |
+| propusnost RAM-a (triad, 3 × 64 MB) | 14,0 GB/s | 16,0 GB/s (najviše 17,8 na 4 niti) |
+| prazna paralelna regija (fork + join) | 5 µs | 46 µs |
+| barijera unutar regije | ~0 | 48 µs |
+
+### Zaključci
+
+1. **Velike mreže (1024², 2048²) ograničava RAM.** Stanje simulacije je 52 MB odnosno 208 MB, a jedna nit već uzme ~14 od ~16–18 GB/s. Više niti ne može donijeti više od ~2×; najbolje je 2–4 niti, a s više niti postaje sporije (niti se takmiče za memoriju). Jedini način da se ide dalje je **manje prolazaka kroz memoriju**: zato `omp-fused` (3 prolaza umjesto 7) daje 1,3–1,4× više od `omp` upravo na ovim veličinama (ista sesija, [omp_fused](bench/results/omp_fused_summary.csv)).
+2. **Male mreže (256²) ograničava sinhronizacija.** libgomp na Windowsu (MinGW) čeka na barijeri preko OS semafora: barijera košta skoro koliko i cijela regija (8–48 µs, linearno s brojem niti), a `OMP_WAIT_POLICY=active`, `GOMP_SPINCOUNT` i `OMP_PROC_BIND` ne mijenjaju ništa (affinity nije podržan). Na 256² je cijeli korak ~1 ms, pa je ~7 tačaka sinhronizacije u `omp` velik dio vremena. U `omp` verziji kiša i isparavanje traju po ~45 µs, prema 3,5 µs u `seq`: čist overhead. Zato je za `omp-fused` bitan **manji broj barijera**, a ne samo jedna regija (jedna regija s istim barijerama ne bi pomogla).
+3. **Hibridni CPU: plafon je ~6–8×, ne 12×.** E-jezgra su ~2× sporija od P-jezgara, a čip od 15 W ne drži punu frekvenciju na svim jezgrima. Uz `static` raspodjelu brže niti čekaju sporije; `guided`/`dynamic,4` to ublažavaju na mrežama koje staju u keš (256², 4 niti: `static` 1,47×, `guided` 1,92×). Na 1024²/2048² raspodjela ne mijenja ništa, jer ograničava memorija. `dynamic,1` je uglavnom najgori (dodjela red po red).
+4. **Cijena OpenMP-a s 1 niti:** `omp`/`omp-fused` s 1 niti su 0–22 % sporiji od `seq` na 256²–1024² (regije, `schedule(runtime)`, složenija spojena petlja). Spajanje se isplati tek s više niti.
+5. **Najbolje ukupno:** `omp-fused` + `guided` ili `dynamic,4`, s 8–12 niti za male mreže i 4 niti za velike. Tu varijantu koristi i DLL (`prs_erosion_set_threads`).
+
+Moguće dalje: vlastita barijera s aktivnim čekanjem (spin) umjesto libgomp-ove (najviše bi pomogla 256²/512²), SIMD unutrašnje petlje, te blokovska (tiled) obrada da se manje čita iz RAM-a na velikim mrežama.
 
 ## Odstupanja od Mei et al. 2007
 
@@ -278,7 +358,7 @@ Svaki korak se provjerava prije sljedećeg:
 - **Ukupna masa materijala** (teren + sediment) mora ostati konstantna.
 - Visina vode nikad ne smije postati negativna.
 - **Dam-break test** (pucanje brane): kvalitativno se poredi sa očekivanim talasom.
-- SIMD i OpenMP verzije moraju dati isti rezultat kao sekvencijalna (do tolerancije `1e-5`).
+- OpenMP verzija mora dati **bit-identičan** rezultat kao sekvencijalna, za svaki broj niti i svaku raspodjelu ([tests/test_omp.cpp](tests/test_omp.cpp)). SIMD verzija će se porediti do tolerancije `1e-5`, jer FMA i drugačiji redoslijed operacija mijenjaju zadnji bit.
 
 Sve razvijamo na maloj mreži (256²), a konačna mjerenja radimo na velikim.
 
