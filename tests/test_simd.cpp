@@ -1,5 +1,5 @@
-// SIMD: provjera AVX2 podrške i da SIMD kerneli daju BIT-IDENTIČAN rezultat
-// kao erosion::seq.
+// SIMD: provjera AVX2 podrške i da SIMD kerneli (erosion::simd i erosion::avx2)
+// daju BIT-IDENTIČAN rezultat kao erosion::seq.
 //
 // Širine su namjerno i one koje nisu djeljive s 8 (ostatak reda poslije
 // zadnjeg punog vektora) i one od 1, 2, 3 ćelije (cijeli red je rub), te
@@ -36,11 +36,15 @@ TEST(simd_avx2_detekcija)
 
 namespace {
 
-enum class Impl { Seq, Simd };
+enum class Impl { Seq, Simd, Avx2 };
 
 const char* implName(Impl impl)
 {
-    return impl == Impl::Simd ? "simd" : "seq";
+    switch (impl) {
+    case Impl::Simd: return "simd";
+    case Impl::Avx2: return "avx2";
+    default:         return "seq";
+    }
 }
 
 /// Jedan korak istim redoslijedom kao Simulation::step.
@@ -59,7 +63,7 @@ void stepWith(Impl impl, Grid& g, const Params& p, const std::vector<WaterSource
         if (sl) seq::advectSediment(g, p, sScratch);
         seq::evaporate(g, p);
         if (p.thermalEnabled) seq::thermalErosion(g, p, bScratch, rateScratch);
-    } else {
+    } else if (impl == Impl::Simd) {
         simd::addWater(g, p, sources);
         simd::computeFlux(g, p);
         if (flux) simd::transportSedimentFlux(g, p, sScratch, rateScratch);
@@ -68,6 +72,17 @@ void stepWith(Impl impl, Grid& g, const Params& p, const std::vector<WaterSource
         if (sl) simd::advectSediment(g, p, sScratch);
         simd::evaporate(g, p);
         if (p.thermalEnabled) simd::thermalErosion(g, p, bScratch, rateScratch);
+    } else {
+#ifdef PRS_HAS_AVX2
+        avx2::addWater(g, p, sources);
+        avx2::computeFlux(g, p);
+        if (flux) avx2::transportSedimentFlux(g, p, sScratch, rateScratch);
+        avx2::updateWaterAndVelocity(g, p);
+        if (p.erosionEnabled) avx2::erodeDeposit(g, p, bScratch);
+        if (sl) avx2::advectSediment(g, p, sScratch);
+        avx2::evaporate(g, p);
+        if (p.thermalEnabled) avx2::thermalErosion(g, p, bScratch, rateScratch);
+#endif
     }
 }
 
@@ -148,21 +163,28 @@ bool sameBits(const char* field, const Field& a, const Field& b, const Case& c, 
 
 void checkCase(const Case& c, int steps)
 {
-    if (!cpu::simdKernelsUsable())
-        return; // AVX2 build na procesoru bez AVX2: SIMD kerneli se ne smiju pozvati
-
     const Grid ref = run(Impl::Seq, c, steps);
-    const Grid g   = run(Impl::Simd, c, steps);
-    CHECK(sameBits("b", ref.b, g.b, c, Impl::Simd));
-    CHECK(sameBits("d", ref.d, g.d, c, Impl::Simd));
-    CHECK(sameBits("s", ref.s, g.s, c, Impl::Simd));
-    CHECK(sameBits("r", ref.r, g.r, c, Impl::Simd));
-    CHECK(sameBits("u", ref.u, g.u, c, Impl::Simd));
-    CHECK(sameBits("v", ref.v, g.v, c, Impl::Simd));
-    CHECK(sameBits("fL", ref.fL, g.fL, c, Impl::Simd));
-    CHECK(sameBits("fR", ref.fR, g.fR, c, Impl::Simd));
-    CHECK(sameBits("fT", ref.fT, g.fT, c, Impl::Simd));
-    CHECK(sameBits("fB", ref.fB, g.fB, c, Impl::Simd));
+
+    // AVX2 build na procesoru bez AVX2: SIMD kerneli se ne smiju pozvati.
+    std::vector<Impl> impls;
+    if (cpu::simdKernelsUsable())
+        impls.push_back(Impl::Simd);
+    if (cpu::avx2Available())
+        impls.push_back(Impl::Avx2);
+
+    for (Impl impl : impls) {
+        const Grid g = run(impl, c, steps);
+        CHECK(sameBits("b", ref.b, g.b, c, impl));
+        CHECK(sameBits("d", ref.d, g.d, c, impl));
+        CHECK(sameBits("s", ref.s, g.s, c, impl));
+        CHECK(sameBits("r", ref.r, g.r, c, impl));
+        CHECK(sameBits("u", ref.u, g.u, c, impl));
+        CHECK(sameBits("v", ref.v, g.v, c, impl));
+        CHECK(sameBits("fL", ref.fL, g.fL, c, impl));
+        CHECK(sameBits("fR", ref.fR, g.fR, c, impl));
+        CHECK(sameBits("fT", ref.fT, g.fT, c, impl));
+        CHECK(sameBits("fB", ref.fB, g.fB, c, impl));
+    }
 }
 
 } // namespace
@@ -197,7 +219,7 @@ TEST(simd_bit_identican_semi_lagrangian_i_bez_erozije)
 TEST(simd_bit_identican_sirine_koje_nisu_visekratnik_8)
 {
     // Ostatak reda: 1..7 ćelija iza zadnjeg punog vektora (unutrašnjost je W-2).
-    for (int w : {9, 10, 11, 13, 17, 31, 37, 45})
+    for (int w : {9, 10, 11, 13, 17, 18, 31, 37, 45})
         checkCase({w, 23, SedimentTransport::Flux, true, true}, 40);
 }
 

@@ -81,13 +81,14 @@ endif()
 #     ostaju), samo kaže da FP izuzeci ne prekidaju program (a ne prekidaju).
 option(PRS_ENABLE_AVX2 "Build AVX2 kernels (runtime check, fallback to scalar)" ON)
 set(PRS_SIMD_SOURCES src/KernelsSimd.cpp)
-set(PRS_AVX2_SOURCES ${PRS_SIMD_SOURCES})
+set(PRS_AVX2_SOURCES ${PRS_SIMD_SOURCES} src/KernelsAvx2.cpp) # KernelsAvx2 samo uz AVX2
 set(PRS_SIMD_FLAGS "")
 if(NOT MSVC)
     set(PRS_SIMD_FLAGS "-fopenmp-simd;-fno-trapping-math")
     set_source_files_properties(${PRS_SIMD_SOURCES} PROPERTIES COMPILE_OPTIONS "${PRS_SIMD_FLAGS}")
 endif()
 if(PRS_ENABLE_AVX2 AND NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64|amd64")
+    target_sources(erosion PRIVATE src/KernelsAvx2.cpp)
     set_source_files_properties(${PRS_AVX2_SOURCES} PROPERTIES
         COMPILE_OPTIONS "${PRS_SIMD_FLAGS};-mavx2;-ffp-contract=off")
     target_compile_definitions(erosion PUBLIC PRS_HAS_AVX2=1)

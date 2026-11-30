@@ -160,4 +160,21 @@ void evaporate(Grid& g, const Params& p);
 void thermalErosion(Grid& g, const Params& p, Field& bNext, Field& factor);
 
 } // namespace simd
+
+/// SIMD verzija, varijanta B (src/KernelsAvx2.cpp): ručno pisani AVX2
+/// intrinsics, 8 ćelija po instrukciji; rubovi i ostatak reda skalarno.
+/// Bit-identično sa `seq`. advectSediment i thermalErosion pozivaju seq.
+/// Postoji samo uz PRS_HAS_AVX2 i poziva se SAMO ako cpu::avx2Available().
+namespace avx2 {
+
+void addWater(Grid& g, const Params& p, std::span<const WaterSource> sources);
+void computeFlux(Grid& g, const Params& p);
+void updateWaterAndVelocity(Grid& g, const Params& p);
+void erodeDeposit(Grid& g, const Params& p, Field& bNext);
+void advectSediment(Grid& g, const Params& p, Field& sNext);
+void transportSedimentFlux(Grid& g, const Params& p, Field& sNext, Field& rate);
+void evaporate(Grid& g, const Params& p);
+void thermalErosion(Grid& g, const Params& p, Field& bNext, Field& factor);
+
+} // namespace avx2
 } // namespace erosion
