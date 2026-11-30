@@ -2,6 +2,7 @@
 // ispisuje mjerenja i upisuje rezultate kao PGM.
 
 #include "erosion/Bedrock.h"
+#include "erosion/Cpu.h"
 #include "erosion/Diagnostics.h"
 #include "erosion/Grid.h"
 #include "erosion/ImageIO.h"
@@ -331,6 +332,8 @@ int main(int argc, char** argv)
                         backend == Backend::OmpFused ? "omp-fused" : "omp", sim.effectiveThreads(),
                         parallel::scheduleTag(schedule).c_str(), parallel::openmpVersion(),
                         parallel::numProcs());
+        std::printf("SIMD:           procesor %s AVX2, biblioteka %s AVX2 kernele\n",
+                    cpu::hasAvx2() ? "ima" : "nema", cpu::avx2Compiled() ? "ima" : "nema");
 
         // ── Simulacija ───────────────────────────────────────────────────────
         float maxCfl = 0.0f;

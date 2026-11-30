@@ -1,0 +1,45 @@
+Auto-vektorizacija: src/KernelsSeq.cpp, GCC -O3, AVX2 (-mavx2, bez FMA)
+Generisano: bench/vec_report.ps1
+
+  21: for (float& d : g.d)
+      -> DA  (using 32 byte vectors and unroll factor 8)
+  25: for (const WaterSource& src : sources) {
+      -> NE  (unsupported control flow in loop.)
+  33: for (int y = y0; y <= y1; ++y) {
+      -> NE  (unsupported control flow in loop.)
+  34: for (int x = x0; x <= x1; ++x) {
+      -> NE  (unsupported control flow in loop.)
+  62: for (int y = 0; y < H; ++y) {
+      -> NE  (loop nest containing two or more consecutive inner loops cannot be vectorized)
+  63: for (int x = 0; x < W; ++x) {
+      -> NE  (unsupported control flow in loop.)
+ 113: for (int y = 0; y < H; ++y) {
+      -> NE  (loop nest containing two or more consecutive inner loops cannot be vectorized)
+ 114: for (int x = 0; x < W; ++x) {
+      -> NE  (unsupported control flow in loop.)
+ 179: for (int y = 0; y < H; ++y) {
+      -> NE  (unsupported control flow in loop.)
+ 185: for (int x = 0; x < W; ++x) {
+      -> NE  (unsupported control flow in loop.)
+ 249: for (int y = 0; y < H; ++y) {
+      -> NE  (?)
+ 250: for (int x = 0; x < W; ++x) {
+      -> NE  (red 264: data ref analysis failed: s00_67 = *_23;)
+ 300: for (std::size_t i = 0; i < n; ++i) {
+      -> NE  (unsupported control flow in loop.)
+ 307: for (int y = 0; y < H; ++y) {
+      -> NE  (loop nest containing two or more consecutive inner loops cannot be vectorized)
+ 308: for (int x = 0; x < W; ++x) {
+      -> NE  (unsupported control flow in loop.)
+ 332: for (float& d : g.d)
+      -> DA  (using 32 byte vectors and unroll factor 8)
+ 346: for (int y = 0; y < g.height; ++y)
+      -> NE  (loop nest containing two or more consecutive inner loops cannot be vectorized)
+ 347: for (int x = 0; x < g.width; ++x)
+      -> NE  (unsupported control flow in loop.)
+ 351: for (int y = 0; y < g.height; ++y)
+      -> NE  (loop nest containing two or more consecutive inner loops cannot be vectorized)
+ 352: for (int x = 0; x < g.width; ++x)
+      -> NE  (unsupported control flow in loop.)
+
+Vektorizovano: 2 od 20 petlji

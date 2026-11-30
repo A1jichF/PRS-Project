@@ -33,6 +33,7 @@ add_library(erosion STATIC
     src/Scenarios.cpp
     src/Simulation.cpp
     src/Parallel.cpp
+    src/Cpu.cpp
 )
 target_include_directories(erosion PUBLIC include)
 target_compile_features(erosion PUBLIC cxx_std_20)
@@ -61,6 +62,27 @@ else()
     if(NOT MSVC)
         target_compile_options(erosion PRIVATE -Wno-unknown-pragmas)
     endif()
+endif()
+
+# ── SIMD (AVX2) ─────────────────────────────────────────────────────────────
+# Samo fajlovi iz PRS_AVX2_SOURCES se prevode s -mavx2; ostatak biblioteke
+# ostaje običan x86-64 (SSE2). AVX2 kod se poziva tek kad cpu::avx2Available()
+# potvrdi da ga procesor ima, pa DLL radi i na starijim procesorima.
+#   -mavx2 bez -mfma: kompajler ne smije spojiti a*b+c u jednu FMA instrukciju
+#     (drugačije zaokruživanje), pa SIMD ostaje bit-identičan sa seq.
+#   -ffp-contract=off: isto, za svaki slučaj i kad se nekad doda -mfma/-march.
+option(PRS_ENABLE_AVX2 "Build AVX2 kernels (runtime check, fallback to scalar)" ON)
+set(PRS_AVX2_SOURCES "")
+if(PRS_ENABLE_AVX2 AND NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64|amd64")
+    if(PRS_AVX2_SOURCES)
+        target_sources(erosion PRIVATE ${PRS_AVX2_SOURCES})
+        set_source_files_properties(${PRS_AVX2_SOURCES} PROPERTIES
+            COMPILE_OPTIONS "-mavx2;-ffp-contract=off")
+    endif()
+    target_compile_definitions(erosion PUBLIC PRS_HAS_AVX2=1)
+    message(STATUS "AVX2: uključen (provjera procesora pri pokretanju)")
+else()
+    message(STATUS "AVX2: isključen")
 endif()
 
 if(MSVC)
@@ -145,7 +167,8 @@ if(PRS_BUILD_TESTS)
                                  tests/test_river.cpp
                                  tests/test_parallel.cpp
                                  tests/test_omp.cpp
-                                 tests/test_thermal.cpp)
+                                 tests/test_thermal.cpp
+                                 tests/test_simd.cpp)
     target_link_libraries(erosion_tests PRIVATE erosion)
     if(PRS_BUILD_DLL)
         # C API testovi idu kroz pravi DLL (ne kroz statičku biblioteku).
