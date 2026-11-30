@@ -9,8 +9,11 @@
     omp1   OpenMP s 1 niti, vezana za CPU 0  -> cijena OpenMP-a bez paralelizma
     ompN   OpenMP s N niti, bez vezivanja (sva jezgra)
   za svaki izabrani backend (-Backends: omp = kernel po kernel, omp-fused =
-  spojene faze, oznake ompN / ompfN) i raspodjelu (-Schedules, oznaka npr.
-  ompf8-dyn4; static nema sufiks).
+  spojene faze, omp-fused-simd / omp-fused-avx2 = spojene faze + SIMD po
+  redu; oznake ompN / ompfN / ompfsimdN / ompfavxN) i raspodjelu (-Schedules,
+  oznaka npr. ompf8-dyn4; static nema sufiks).
+    -Single simd,avx2: backendi s jednom niti (SIMD bez OpenMP-a), vezani za
+  CPU 0 kao seq; oznake simd / avx2 (bench/bench_simd.ps1).
   T_seq se mjeri U ISTOJ SESIJI kao paralelne verzije: između sesija je šum
   ±5–8 % i u nepromijenjenom kodu (docs/lab2_stijena_DLL_VTune/VTune_sekvencijalna.md).
 
@@ -39,7 +42,8 @@ param(
     # string, ne int[]: uz "powershell -File" se "1,2,4" ne parsira kao niz.
     [string]$Threads    = "1,2,4,6,8,10,12",
     [string]$Sizes      = "256,512,1024,2048",
-    [string]$Backends   = "omp",          # npr. "omp,omp-fused"
+    [string]$Backends   = "omp",          # npr. "omp,omp-fused,omp-fused-avx2"
+    [string]$Single     = "",             # npr. "simd,avx2" (1 nit, vezano za CPU 0)
     [string]$Schedules  = "static",       # npr. "static;dynamic,4;guided" (odvojeno sa ;)
     [long]  $SeqAffinity = 0x1,   # seq i omp1: CPU 0 (P-jezgro na i7-1355U)
     [switch]$AllowBattery,
@@ -52,6 +56,7 @@ $threadList = [int[]]@($Threads -split "[,\s]+" | Where-Object { $_ })
 $sizeList   = [int[]]@($Sizes -split "[,\s]+" | Where-Object { $_ })
 $backendList  = @($Backends -split "[,\s]+" | Where-Object { $_ })
 $scheduleList = @($Schedules -split "[;\s]+" | Where-Object { $_ })  # zarez je dio "dynamic,4"
+$singleList   = @($Single -split "[,\s]+" | Where-Object { $_ })
 
 if (-not (Test-Path $Exe)) {
     throw "Ne postoji $Exe. Prvo: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release; cmake --build build"
@@ -81,10 +86,14 @@ $steps = @{ 256 = 1000; 512 = 300; 1024 = 80; 2048 = 20 }  # isto kao bench_seq.
 
 # Varijante: tag, argumenti, affinity maska, broj niti p. Oznake su iste kao
 # one koje erosion_cli sam upisuje u CSV (omp8, ompf8, ompf8-dyn4, ...).
-$prefixOf = @{ "omp" = "omp"; "omp-fused" = "ompf" }
+$prefixOf = @{ "omp" = "omp"; "omp-fused" = "ompf"; "omp-fused-simd" = "ompfsimd"; "omp-fused-avx2" = "ompfavx" }
 $variants = @(@{ Tag = "seq"; Args = "--backend seq"; Mask = $SeqAffinity; P = 1 })
+foreach ($b in $singleList) {
+    if ($b -notin @("simd", "avx2")) { throw "Nepoznat -Single backend $b (simd ili avx2)" }
+    $variants += @{ Tag = $b; Args = "--backend $b"; Mask = $SeqAffinity; P = 1 }
+}
 foreach ($backend in $backendList) {
-    if (-not $prefixOf.ContainsKey($backend)) { throw "Nepoznat backend $backend (omp ili omp-fused)" }
+    if (-not $prefixOf.ContainsKey($backend)) { throw "Nepoznat backend $backend ($($prefixOf.Keys -join ', '))" }
     foreach ($sched in $scheduleList) {
         $suffix = if ($sched -eq "static") { "" } else { "-" + ($sched -replace "dynamic", "dyn" -replace ",", "") }
         foreach ($n in $threadList) {
