@@ -34,6 +34,7 @@ add_library(erosion STATIC
     src/Simulation.cpp
     src/Parallel.cpp
     src/Cpu.cpp
+    src/KernelsSimd.cpp
 )
 target_include_directories(erosion PUBLIC include)
 target_compile_features(erosion PUBLIC cxx_std_20)
@@ -71,14 +72,24 @@ endif()
 #   -mavx2 bez -mfma: kompajler ne smije spojiti a*b+c u jednu FMA instrukciju
 #     (drugačije zaokruživanje), pa SIMD ostaje bit-identičan sa seq.
 #   -ffp-contract=off: isto, za svaki slučaj i kad se nekad doda -mfma/-march.
+# SIMD fajlovi (i bez AVX2) dobijaju:
+#   -fopenmp-simd: `#pragma omp simd` radi i uz PRS_ENABLE_OPENMP=OFF.
+#   -fno-trapping-math: uz zadani -ftrapping-math GCC i množenje u jednoj grani
+#     `c ? a*b : x` smatra mogućim FP izuzetkom, pa ga ne smije izračunati
+#     unaprijed i petlja ostaje skalarna ("unsupported control flow"). Ne mijenja
+#     nijednu vrijednost (nije -ffast-math: bez preraspoređivanja, NaN/inf/-0
+#     ostaju), samo kaže da FP izuzeci ne prekidaju program (a ne prekidaju).
 option(PRS_ENABLE_AVX2 "Build AVX2 kernels (runtime check, fallback to scalar)" ON)
-set(PRS_AVX2_SOURCES "")
+set(PRS_SIMD_SOURCES src/KernelsSimd.cpp)
+set(PRS_AVX2_SOURCES ${PRS_SIMD_SOURCES})
+set(PRS_SIMD_FLAGS "")
+if(NOT MSVC)
+    set(PRS_SIMD_FLAGS "-fopenmp-simd;-fno-trapping-math")
+    set_source_files_properties(${PRS_SIMD_SOURCES} PROPERTIES COMPILE_OPTIONS "${PRS_SIMD_FLAGS}")
+endif()
 if(PRS_ENABLE_AVX2 AND NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64|amd64")
-    if(PRS_AVX2_SOURCES)
-        target_sources(erosion PRIVATE ${PRS_AVX2_SOURCES})
-        set_source_files_properties(${PRS_AVX2_SOURCES} PROPERTIES
-            COMPILE_OPTIONS "-mavx2;-ffp-contract=off")
-    endif()
+    set_source_files_properties(${PRS_AVX2_SOURCES} PROPERTIES
+        COMPILE_OPTIONS "${PRS_SIMD_FLAGS};-mavx2;-ffp-contract=off")
     target_compile_definitions(erosion PUBLIC PRS_HAS_AVX2=1)
     message(STATUS "AVX2: uključen (provjera procesora pri pokretanju)")
 else()

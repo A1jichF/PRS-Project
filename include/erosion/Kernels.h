@@ -140,4 +140,24 @@ void stepFused(Grid& g, const Params& p, std::span<const WaterSource> sources, F
                Field& sNext, Field& rate, FusedTimes& times);
 
 } // namespace omp
+
+/// SIMD verzija, varijanta A (src/KernelsSimd.cpp): `#pragma omp simd` na
+/// unutrašnjosti svakog reda, rubovi skalarno; jedna nit. Bit-identično sa
+/// `seq` (tests/test_simd.cpp). advectSediment i thermalErosion pozivaju seq.
+///
+/// Uz PRS_ENABLE_AVX2 je fajl preveden s -mavx2: poziva se SAMO ako
+/// cpu::simdKernelsUsable() (erosion/Cpu.h), inače se procesor sruši na
+/// nepoznatoj instrukciji.
+namespace simd {
+
+void addWater(Grid& g, const Params& p, std::span<const WaterSource> sources);
+void computeFlux(Grid& g, const Params& p);
+void updateWaterAndVelocity(Grid& g, const Params& p);
+void erodeDeposit(Grid& g, const Params& p, Field& bNext);
+void advectSediment(Grid& g, const Params& p, Field& sNext);
+void transportSedimentFlux(Grid& g, const Params& p, Field& sNext, Field& rate);
+void evaporate(Grid& g, const Params& p);
+void thermalErosion(Grid& g, const Params& p, Field& bNext, Field& factor);
+
+} // namespace simd
 } // namespace erosion

@@ -22,6 +22,9 @@ if (-not (Test-Path $gxx)) { $gxx = "g++" }
 $flags = @("-std=c++20", "-O3", "-DNDEBUG", "-fno-math-errno", "-fopenmp", "-DPRS_HAS_OPENMP=1",
            "-Iinclude", "-Isrc", "-c", $Source, "-o", "NUL", "-fopt-info-vec-all")
 if (-not $Sse2) { $flags += @("-mavx2", "-ffp-contract=off") }
+# SIMD fajlovi se prevode s dodatnim zastavicama (CMakeLists.txt, PRS_SIMD_FLAGS).
+$simdFile = $Source -match 'KernelsSimd|KernelsAvx2'
+if ($simdFile) { $flags += @("-fopenmp-simd", "-fno-trapping-math") }
 
 # GCC piše izvještaj na stderr; PowerShell 5.1 uz Stop bi prekinuo na tome.
 $ErrorActionPreference = "Continue"
@@ -43,6 +46,13 @@ foreach ($line in $raw) {
     $kind = $m.Groups[3].Value
     $msg  = $m.Groups[4].Value.Trim()
     $src  = $lines[$row - 1].Trim()
+    # Uspjeh se ponekad prijavi na prvom redu tijela petlje (poziv ugrađene
+    # funkcije), a ne na `for`: pripiše se `for` redu najviše 3 reda iznad.
+    if ($src -notmatch '^for\s*\(' -and $kind -eq "optimized") {
+        for ($r = $row - 1; $r -ge [Math]::Max(1, $row - 3); --$r) {
+            if ($lines[$r - 1].Trim() -match '^for\s*\(') { $row = $r; $src = $lines[$r - 1].Trim(); break }
+        }
+    }
     if ($src -notmatch '^for\s*\(') {
         # Neke razloge GCC prijavi na redu u tijelu petlje (npr. "data ref
         # analysis failed" kod nepravilnog čitanja). Pamti se za najbližu petlju iznad.
@@ -72,6 +82,7 @@ foreach ($line in $raw) {
 
 $isa    = if ($Sse2) { "SSE2 (zadano x86-64)" } else { "AVX2 (-mavx2, bez FMA)" }
 $report = New-Object System.Collections.Generic.List[string]
+if ($simdFile) { $isa += ", -fno-trapping-math" }
 $report.Add("Auto-vektorizacija: $Source, GCC -O3, $isa")
 $report.Add("Generisano: bench/vec_report.ps1")
 $report.Add("")
@@ -82,8 +93,20 @@ foreach ($e in ($loops.Values | Sort-Object { $_.row })) {
     $report.Add(("{0,4}: {1}" -f $e.row, $e.src))
     $report.Add(("      -> {0}" -f $status))
 }
+
+# Petlje koje GCC prijavi na liniji ugrađene (inline) funkcije iz drugog
+# fajla (npr. src/CellOps.h) umjesto na samoj petlji.
+$other = $raw | ForEach-Object {
+    $m = [regex]::Match($_, '([\w./\\:-]+\.h):(\d+):\d+: optimized: loop vectorized (.*)$')
+    if ($m.Success) { "{0}:{1} -> DA  ({2})" -f [IO.Path]::GetFileName($m.Groups[1].Value), $m.Groups[2].Value, $m.Groups[3].Value }
+} | Sort-Object -Unique
+foreach ($o in $other) {
+    $report.Add("      (petlja prijavljena u ugrađenoj funkciji) $o")
+    $vec++
+}
+
 $report.Add("")
-$report.Add("Vektorizovano: $vec od $($loops.Count) petlji")
+$report.Add("Vektorizovano: $vec od $($loops.Count + @($other).Count) petlji")
 
 $report | ForEach-Object { Write-Output $_ }
 if ($OutFile) {

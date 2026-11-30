@@ -18,6 +18,10 @@ namespace erosion::cpu {
 /// hasAvx2() && avx2Compiled(): smiju li se pozvati AVX2 kerneli.
 [[nodiscard]] bool avx2Available();
 
+/// Smiju li se pozvati erosion::simd kerneli: prevedeni su s -mavx2 kad je
+/// avx2Compiled(), pa tada treba i AVX2 procesor; inače su obični SSE2.
+[[nodiscard]] bool simdKernelsUsable();
+
 /// Za ispis: "avx2" ako je avx2Available(), inače "sse2".
 [[nodiscard]] std::string_view simdName();
 

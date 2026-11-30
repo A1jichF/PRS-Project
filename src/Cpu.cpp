@@ -30,6 +30,11 @@ bool avx2Available()
     return available;
 }
 
+bool simdKernelsUsable()
+{
+    return !avx2Compiled() || avx2Available();
+}
+
 std::string_view simdName()
 {
     return avx2Available() ? "avx2" : "sse2";

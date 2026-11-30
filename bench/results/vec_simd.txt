@@ -1,0 +1,32 @@
+Auto-vektorizacija: src/KernelsSimd.cpp, GCC -O3, AVX2 (-mavx2, bez FMA), -fno-trapping-math
+Generisano: bench/vec_report.ps1
+
+  41: for (int y = 0; y < H; ++y) {
+      -> NE  (loop nest containing two or more consecutive inner loops cannot be vectorized)
+  46: for (int x = 0; x < W; ++x)
+      -> DA  (using 32 byte vectors and unroll factor 8)
+  65: for (std::size_t i = 0; i < n; ++i)
+      -> DA  (using 32 byte vectors and unroll factor 8)
+  70: for (const WaterSource& src : sources) {
+      -> NE  (loop nest containing two or more consecutive inner loops cannot be vectorized)
+  78: for (int y = y0; y <= y1; ++y) {
+      -> NE  (?)
+  79: for (int x = x0; x <= x1; ++x) {
+      -> NE  (splitting region at dominance boundary bb17)
+ 113: for (int x = x0; x < x1; ++x)
+      -> DA  (using 32 byte vectors and unroll factor 8)
+ 146: for (int x = x0; x < x1; ++x)
+      -> DA  (using 32 byte vectors and unroll factor 8)
+ 191: for (int y = 0; y < H; ++y) {
+      -> NE  (loop nest containing two or more consecutive inner loops cannot be vectorized)
+ 193: for (int x = 0; x < W; ++x)
+      -> NE  (?)
+ 201: for (int x = 1; x < W - 1; ++x) {
+      -> DA  (using 32 byte vectors and unroll factor 8)
+ 249: for (int x = x0; x < x1; ++x)
+      -> DA  (using 32 byte vectors and unroll factor 8)
+ 265: for (std::size_t i = 0; i < n; ++i)
+      -> DA  (using 32 byte vectors and unroll factor 8)
+      (petlja prijavljena u ugrađenoj funkciji) CellOps.h:186 -> DA  (using 32 byte vectors and unroll factor 8)
+
+Vektorizovano: 8 od 14 petlji
