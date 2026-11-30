@@ -150,8 +150,14 @@ enum class RowSimd {
 /// obrađuje SIMD kod: OpenMP niti × SIMD trake. Bit-identično sa seq.
 /// Ako izabrani SIMD nije dostupan na ovom procesoru, radi kao stepFused
 /// i vraća false (inače true).
+///
+/// pipelined = true: B i C protočno po blokovima redova (svaka nit B(y) pa
+/// C(y-1)), da C čita fluks i ostalo iz cachea umjesto iz RAM-a; uvijek
+/// statička raspodjela. Vidi fusedImpl u src/KernelsOmp.cpp. FusedTimes::flux
+/// je tada samo prvi dio (granični redovi), ostatak B je u `combined`.
 bool stepFusedSimd(Grid& g, const Params& p, std::span<const WaterSource> sources, Field& bNext,
-                   Field& sNext, Field& rate, RowSimd kind, FusedTimes& times);
+                   Field& sNext, Field& rate, RowSimd kind, FusedTimes& times,
+                   bool pipelined = false);
 
 } // namespace omp
 

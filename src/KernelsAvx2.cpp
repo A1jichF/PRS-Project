@@ -323,7 +323,6 @@ void erodeRow(const StepCtx& c, int y, float* s)
         const __m256 bErode   = select(soilOk, _mm256_sub_ps(bi, wanted), rockNew);
         const __m256 sErode   = select(soilOk, _mm256_add_ps(si, wanted),
                                        _mm256_add_ps(si, _mm256_add_ps(soil, fromRock)));
-        const __m256 rErode   = select(soilOk, ri, rockNew);
 
         // Depozicija.
         const __m256 amount = _mm256_mul_ps(kd, _mm256_sub_ps(si, C));
@@ -331,7 +330,11 @@ void erodeRow(const StepCtx& c, int y, float* s)
         const __m256 erodes = gt(C, si);
         store(bn + i, select(erodes, bErode, _mm256_add_ps(bi, amount)));
         store(s + i, select(erodes, sErode, _mm256_sub_ps(si, amount)));
-        store(r + i, select(erodes, rErode, ri));
+        // Stijena samo gdje se mijenja (erozija do stijene): maskirani upis
+        // bez ijedne postavljene trake ne dira memoriju, pa ni RAM.
+        const __m256 rockHit = _mm256_andnot_ps(soilOk, erodes); // erodes && !soilOk
+        if (_mm256_movemask_ps(rockHit) != 0)
+            _mm256_maskstore_ps(r + i, _mm256_castps_si256(rockHit), rockNew);
     };
 
     const std::size_t row = static_cast<std::size_t>(y) * w;

@@ -427,8 +427,24 @@ struct SourceSpan {
 /// Spojeni korak. rowFns == nullptr: prolazi B i C skalarno (kod ispod).
 /// Inače red u B i C obrađuje SIMD funkcija iz rowFns (src/RowKernels.h);
 /// prolazi A i D (izvori, termalna erozija) i raspodjela po nitima su isti.
+///
+/// pipelined (samo uz rowFns): B i C se ne rade kao dva prolaza kroz cijelu
+/// mrežu, nego svaka nit u svom bloku redova [y0, y1) radi B(y) pa odmah
+/// C(y-1). C čita fluks, rate, b i d redova y-2..y, koje je B upravo napisao
+/// ili pročitao, pa ih nalazi u cacheu (L2), a ne u RAM-u. Na velikim mrežama
+/// je RAM usko grlo (bench/results/simd_summary.csv), pa je ovo jedini način
+/// da se dobije još. Ispravnost na granici blokova:
+///   1. svaka nit prvo izračuna B za svoj prvi i zadnji red, pa barijera:
+///      tada su B redova y0-1 i y1 (susjedni blokovi) gotovi prije nego što
+///      ijedan C krene, a B(y0) i B(y1-1) su pročitali d susjednih redova
+///      prije nego što ga susjedov C prepiše;
+///   2. unutar bloka B(y) čita d redova y-1..y+1, a C je do tada napisao d
+///      samo za redove <= y-2.
+/// Raspodjela je uvijek statička (jednaki uzastopni blokovi); --schedule
+/// nema uticaja. Rezultat je i dalje bit-identičan (iste operacije po ćeliji).
 void fusedImpl(Grid& g, const Params& p, std::span<const WaterSource> sources, Field& bNext,
-               Field& sNext, Field& rateField, FusedTimes& times, const rows::RowKernels* rowFns)
+               Field& sNext, Field& rateField, FusedTimes& times, const rows::RowKernels* rowFns,
+               bool pipelined)
 {
     using Clock = std::chrono::steady_clock;
     auto msSince = [](Clock::time_point a, Clock::time_point b) {
@@ -540,146 +556,177 @@ void fusedImpl(Grid& g, const Params& p, std::span<const WaterSource> sources, F
 #endif
             tA = Clock::now();
 
-        // ── B: fluks + udio sedimenta ───────────────────────────────────────
-#pragma omp for schedule(runtime)
-        for (int y = 0; y < H; ++y) {
-            if (rowFns) {
-                rowFns->fluxRate(ctx, y);
-                continue;
-            }
-            for (int x = 0; x < W; ++x) {
-                const std::size_t i = g.idx(x, y);
-                const float       h = b[i] + d[i];
-
-                float l_ = 0.0f, r_ = 0.0f, t_ = 0.0f, b_ = 0.0f;
-                if (x > 0)     l_ = pipe::newFlux(fL[i], k * (h - (b[i - 1] + d[i - 1])), keep);
-                if (x < W - 1) r_ = pipe::newFlux(fR[i], k * (h - (b[i + 1] + d[i + 1])), keep);
-                if (y > 0)     t_ = pipe::newFlux(fT[i], k * (h - (b[i - W] + d[i - W])), keep);
-                if (y < H - 1) b_ = pipe::newFlux(fB[i], k * (h - (b[i + W] + d[i + W])), keep);
-
-                const float sum = l_ + r_ + t_ + b_;
-                if (sum > 0.0f) {
-                    const float K = std::min(1.0f, d[i] * cellArea / (sum * dt));
-                    l_ *= K;
-                    r_ *= K;
-                    t_ *= K;
-                    b_ *= K;
-                }
-
-                fL[i] = l_;
-                fR[i] = r_;
-                fT[i] = t_;
-                fB[i] = b_;
-
-                if (fluxTrans) {
-                    // = transportSedimentFlux, prolaz 1 (d[i] je još d1)
-                    const float out    = l_ + r_ + t_ + b_;
-                    const float outVol = out * dt;
-                    rate[i] = outVol > kMinOutVolume ? dt / std::max(d[i] * cellArea, outVol) : 0.0f;
-                }
-            }
-        }
-        // <- implicitna barijera
+        if (pipelined && rowFns) {
+            // ── B + C protočno, kroz cache (vidi opis funkcije) ─────────────
 #ifdef PRS_HAS_OPENMP
-        if (omp_get_thread_num() == 0)
+            const int nt  = omp_get_num_threads();
+            const int tid = omp_get_thread_num();
+#else
+            const int nt  = 1;
+            const int tid = 0;
 #endif
-            tB = Clock::now();
-
-        // ── C: transport + voda + erozija + isparavanje ─────────────────────
-#pragma omp for schedule(runtime)
-        for (int y = 0; y < H; ++y) {
-            if (rowFns) {
-                rowFns->combined(ctx, y);
-                continue;
+            const int y0 = static_cast<int>(static_cast<long long>(H) * tid / nt);
+            const int y1 = static_cast<int>(static_cast<long long>(H) * (tid + 1) / nt);
+            if (y0 < y1) {
+                rowFns->fluxRate(ctx, y0);
+                if (y1 - 1 > y0)
+                    rowFns->fluxRate(ctx, y1 - 1);
             }
-            const int   yu   = y > 0 ? y - 1 : y;
-            const int   yd   = y < H - 1 ? y + 1 : y;
-            const float invY = invSpacing(yu, yd);
-
-            for (int x = 0; x < W; ++x) {
-                const std::size_t i = g.idx(x, y);
-
-                // Transport sedimenta, prolaz 2 (čita STARI s susjeda).
-                float sCur = s[i];
-                if (fluxTrans) {
-                    const float out = fL[i] + fR[i] + fT[i] + fB[i];
-                    float value = s[i] * std::max(0.0f, 1.0f - out * rate[i]);
-                    if (x > 0)     value += s[i - 1] * fR[i - 1] * rate[i - 1];
-                    if (x < W - 1) value += s[i + 1] * fL[i + 1] * rate[i + 1];
-                    if (y > 0)     value += s[i - W] * fB[i - W] * rate[i - W];
-                    if (y < H - 1) value += s[i + W] * fT[i + W] * rate[i + W];
-                    sCur = value;
+#pragma omp barrier
+#ifdef PRS_HAS_OPENMP
+            if (tid == 0)
+#endif
+                tB = Clock::now();
+            for (int y = y0 + 1; y < y1; ++y) {
+                if (y < y1 - 1)
+                    rowFns->fluxRate(ctx, y); // y1-1 je već gotov (korak 1)
+                rowFns->combined(ctx, y - 1);
+            }
+            if (y0 < y1)
+                rowFns->combined(ctx, y1 - 1);
+#pragma omp barrier
+        } else {
+            // ── B: fluks + udio sedimenta ───────────────────────────────────────
+#pragma omp for schedule(runtime)
+            for (int y = 0; y < H; ++y) {
+                if (rowFns) {
+                    rowFns->fluxRate(ctx, y);
+                    continue;
                 }
+                for (int x = 0; x < W; ++x) {
+                    const std::size_t i = g.idx(x, y);
+                    const float       h = b[i] + d[i];
 
-                // Nova voda i brzina (= updateWaterAndVelocity).
-                const float inL = x > 0     ? fR[i - 1] : 0.0f;
-                const float inR = x < W - 1 ? fL[i + 1] : 0.0f;
-                const float inT = y > 0     ? fB[i - W] : 0.0f;
-                const float inB = y < H - 1 ? fT[i + W] : 0.0f;
+                    float l_ = 0.0f, r_ = 0.0f, t_ = 0.0f, b_ = 0.0f;
+                    if (x > 0)     l_ = pipe::newFlux(fL[i], k * (h - (b[i - 1] + d[i - 1])), keep);
+                    if (x < W - 1) r_ = pipe::newFlux(fR[i], k * (h - (b[i + 1] + d[i + 1])), keep);
+                    if (y > 0)     t_ = pipe::newFlux(fT[i], k * (h - (b[i - W] + d[i - W])), keep);
+                    if (y < H - 1) b_ = pipe::newFlux(fB[i], k * (h - (b[i + W] + d[i + W])), keep);
 
-                const float inflow  = inL + inR + inT + inB;
-                const float outflow = fL[i] + fR[i] + fT[i] + fB[i];
+                    const float sum = l_ + r_ + t_ + b_;
+                    if (sum > 0.0f) {
+                        const float K = std::min(1.0f, d[i] * cellArea / (sum * dt));
+                        l_ *= K;
+                        r_ *= K;
+                        t_ *= K;
+                        b_ *= K;
+                    }
 
-                const float d1 = d[i];
-                const float d2 = std::max(0.0f, d1 + dt * (inflow - outflow) * invCellArea);
+                    fL[i] = l_;
+                    fR[i] = r_;
+                    fT[i] = t_;
+                    fB[i] = b_;
 
-                const float dWX  = 0.5f * (inL - fL[i] + fR[i] - inR);
-                const float dWY  = 0.5f * (inT - fT[i] + fB[i] - inB);
-                const float dBar = 0.5f * (d1 + d2);
-
-                const float inv = dBar > minDepth ? 1.0f / (l * std::max(dBar, minDepth)) : 0.0f;
-                float       ui  = dWX * inv;
-                float       vi  = dWY * inv;
-                pipe::limitVelocity(ui, vi, dBar, froude, gravity);
-                u[i] = ui;
-                v[i] = vi;
-
-                // Erozija i depozicija (= erodeDeposit, čita STARI b susjeda).
-                if (erosion) {
-                    const int   xl   = x > 0 ? x - 1 : x;
-                    const int   xr   = x < W - 1 ? x + 1 : x;
-                    const float invX = invSpacing(xl, xr);
-
-                    const float gx = (b[g.idx(xr, y)] - b[g.idx(xl, y)]) * invX;
-                    const float gy = (b[g.idx(x, yd)] - b[g.idx(x, yu)]) * invY;
-
-                    const float grad2 = gx * gx + gy * gy;
-                    const float sinA  = std::max(minTilt, std::sqrt(grad2 / (1.0f + grad2)));
-                    const float speed = std::sqrt(ui * ui + vi * vi);
-                    const float lmax  = invMaxDepth > 0.0f ? std::min(1.0f, d2 * invMaxDepth) : 1.0f;
-                    const float C     = capacity * sinA * speed * lmax;
-
-                    if (C > sCur) {
-                        const float wanted = ks * (C - sCur);
-                        const float rk     = std::min(rock[i], b[i]);
-                        const float soil   = b[i] - rk;
-                        if (wanted < soil) {
-                            bn[i] = b[i] - wanted;
-                            sCur += wanted;
-                        } else {
-                            const float fromRock = (wanted - soil) * rockK;
-                            const float rockNew  = rk - fromRock;
-                            rock[i] = rockNew;
-                            bn[i]   = rockNew;
-                            sCur += soil + fromRock;
-                        }
-                    } else {
-                        const float amount = kd * (sCur - C);
-                        bn[i] = b[i] + amount;
-                        sCur -= amount;
+                    if (fluxTrans) {
+                        // = transportSedimentFlux, prolaz 1 (d[i] je još d1)
+                        const float out    = l_ + r_ + t_ + b_;
+                        const float outVol = out * dt;
+                        rate[i] = outVol > kMinOutVolume ? dt / std::max(d[i] * cellArea, outVol) : 0.0f;
                     }
                 }
-
-                // Isparavanje (= evaporate).
-                d[i] = evaporate ? d2 * evapFactor : d2;
-
-                if (fluxTrans)
-                    sn[i] = sCur;      // susjedi još čitaju stari s
-                else if (erosion)
-                    s[i] = sCur;       // bez transporta: samo vlastita ćelija
             }
+            // <- implicitna barijera
+#ifdef PRS_HAS_OPENMP
+            if (omp_get_thread_num() == 0)
+#endif
+                tB = Clock::now();
+
+            // ── C: transport + voda + erozija + isparavanje ─────────────────────
+#pragma omp for schedule(runtime)
+            for (int y = 0; y < H; ++y) {
+                if (rowFns) {
+                    rowFns->combined(ctx, y);
+                    continue;
+                }
+                const int   yu   = y > 0 ? y - 1 : y;
+                const int   yd   = y < H - 1 ? y + 1 : y;
+                const float invY = invSpacing(yu, yd);
+
+                for (int x = 0; x < W; ++x) {
+                    const std::size_t i = g.idx(x, y);
+
+                    // Transport sedimenta, prolaz 2 (čita STARI s susjeda).
+                    float sCur = s[i];
+                    if (fluxTrans) {
+                        const float out = fL[i] + fR[i] + fT[i] + fB[i];
+                        float value = s[i] * std::max(0.0f, 1.0f - out * rate[i]);
+                        if (x > 0)     value += s[i - 1] * fR[i - 1] * rate[i - 1];
+                        if (x < W - 1) value += s[i + 1] * fL[i + 1] * rate[i + 1];
+                        if (y > 0)     value += s[i - W] * fB[i - W] * rate[i - W];
+                        if (y < H - 1) value += s[i + W] * fT[i + W] * rate[i + W];
+                        sCur = value;
+                    }
+
+                    // Nova voda i brzina (= updateWaterAndVelocity).
+                    const float inL = x > 0     ? fR[i - 1] : 0.0f;
+                    const float inR = x < W - 1 ? fL[i + 1] : 0.0f;
+                    const float inT = y > 0     ? fB[i - W] : 0.0f;
+                    const float inB = y < H - 1 ? fT[i + W] : 0.0f;
+
+                    const float inflow  = inL + inR + inT + inB;
+                    const float outflow = fL[i] + fR[i] + fT[i] + fB[i];
+
+                    const float d1 = d[i];
+                    const float d2 = std::max(0.0f, d1 + dt * (inflow - outflow) * invCellArea);
+
+                    const float dWX  = 0.5f * (inL - fL[i] + fR[i] - inR);
+                    const float dWY  = 0.5f * (inT - fT[i] + fB[i] - inB);
+                    const float dBar = 0.5f * (d1 + d2);
+
+                    const float inv = dBar > minDepth ? 1.0f / (l * std::max(dBar, minDepth)) : 0.0f;
+                    float       ui  = dWX * inv;
+                    float       vi  = dWY * inv;
+                    pipe::limitVelocity(ui, vi, dBar, froude, gravity);
+                    u[i] = ui;
+                    v[i] = vi;
+
+                    // Erozija i depozicija (= erodeDeposit, čita STARI b susjeda).
+                    if (erosion) {
+                        const int   xl   = x > 0 ? x - 1 : x;
+                        const int   xr   = x < W - 1 ? x + 1 : x;
+                        const float invX = invSpacing(xl, xr);
+
+                        const float gx = (b[g.idx(xr, y)] - b[g.idx(xl, y)]) * invX;
+                        const float gy = (b[g.idx(x, yd)] - b[g.idx(x, yu)]) * invY;
+
+                        const float grad2 = gx * gx + gy * gy;
+                        const float sinA  = std::max(minTilt, std::sqrt(grad2 / (1.0f + grad2)));
+                        const float speed = std::sqrt(ui * ui + vi * vi);
+                        const float lmax  = invMaxDepth > 0.0f ? std::min(1.0f, d2 * invMaxDepth) : 1.0f;
+                        const float C     = capacity * sinA * speed * lmax;
+
+                        if (C > sCur) {
+                            const float wanted = ks * (C - sCur);
+                            const float rk     = std::min(rock[i], b[i]);
+                            const float soil   = b[i] - rk;
+                            if (wanted < soil) {
+                                bn[i] = b[i] - wanted;
+                                sCur += wanted;
+                            } else {
+                                const float fromRock = (wanted - soil) * rockK;
+                                const float rockNew  = rk - fromRock;
+                                rock[i] = rockNew;
+                                bn[i]   = rockNew;
+                                sCur += soil + fromRock;
+                            }
+                        } else {
+                            const float amount = kd * (sCur - C);
+                            bn[i] = b[i] + amount;
+                            sCur -= amount;
+                        }
+                    }
+
+                    // Isparavanje (= evaporate).
+                    d[i] = evaporate ? d2 * evapFactor : d2;
+
+                    if (fluxTrans)
+                        sn[i] = sCur;      // susjedi još čitaju stari s
+                    else if (erosion)
+                        s[i] = sCur;       // bez transporta: samo vlastita ćelija
+                }
+            }
+            // <- implicitna barijera
         }
-        // <- implicitna barijera
 
         // ── D: termalna erozija ─────────────────────────────────────────────
         if (thermalOn) {
@@ -720,11 +767,11 @@ void fusedImpl(Grid& g, const Params& p, std::span<const WaterSource> sources, F
 void stepFused(Grid& g, const Params& p, std::span<const WaterSource> sources, Field& bNext,
                Field& sNext, Field& rateField, FusedTimes& times)
 {
-    fusedImpl(g, p, sources, bNext, sNext, rateField, times, nullptr);
+    fusedImpl(g, p, sources, bNext, sNext, rateField, times, nullptr, false);
 }
 
 bool stepFusedSimd(Grid& g, const Params& p, std::span<const WaterSource> sources, Field& bNext,
-                   Field& sNext, Field& rateField, RowSimd kind, FusedTimes& times)
+                   Field& sNext, Field& rateField, RowSimd kind, FusedTimes& times, bool pipelined)
 {
     const rows::RowKernels* rowFns = nullptr;
     if (kind == RowSimd::Avx2) {
@@ -735,7 +782,7 @@ bool stepFusedSimd(Grid& g, const Params& p, std::span<const WaterSource> source
     } else if (cpu::simdKernelsUsable()) {
         rowFns = &simd::rowKernels();
     }
-    fusedImpl(g, p, sources, bNext, sNext, rateField, times, rowFns);
+    fusedImpl(g, p, sources, bNext, sNext, rateField, times, rowFns, pipelined);
     return rowFns != nullptr;
 }
 

@@ -61,7 +61,9 @@ void printUsage()
         "  --backend B         seq (zadano, referentna), omp (OpenMP, kernel po\n"
         "                      kernel), omp-fused (OpenMP, spojene faze), simd\n"
         "                      (#pragma omp simd), avx2 (AVX2 intrinsics),\n"
-        "                      omp-fused-simd ili omp-fused-avx2 (niti + SIMD);\n"
+        "                      omp-fused-simd ili omp-fused-avx2 (niti + SIMD),\n"
+        "                      omp-pipe-simd ili omp-pipe-avx2 (+ fluks i ostalo\n"
+        "                      kroz cache, za velike mreže);\n"
         "                      bez AVX2 procesora avx2 -> simd -> seq\n"
         "  --threads N         broj niti za OpenMP backende (zadano OMP_NUM_THREADS\n"
         "                      ili svi logički procesori); bez --backend uključuje omp\n"
@@ -325,6 +327,8 @@ int main(int argc, char** argv)
             case Backend::OmpFused:     csvTag = "ompf"; break;
             case Backend::OmpFusedSimd: csvTag = "ompfsimd"; break;
             case Backend::OmpFusedAvx2: csvTag = "ompfavx"; break;
+            case Backend::OmpPipeSimd:  csvTag = "omppsimd"; break;
+            case Backend::OmpPipeAvx2:  csvTag = "omppavx"; break;
             }
             if (backendUsesThreads(running)) {
                 csvTag += std::to_string(sim.effectiveThreads());
@@ -384,7 +388,8 @@ int main(int argc, char** argv)
                         params.sedimentTransport == SedimentTransport::Flux ? "flux" : "semi-Lagrangian");
             std::printf("  isparavanje    %.4f ms/korak\n", t.evaporate / static_cast<double>(t.steps));
             const bool fused = running == Backend::OmpFused || running == Backend::OmpFusedSimd ||
-                               running == Backend::OmpFusedAvx2;
+                               running == Backend::OmpFusedAvx2 || running == Backend::OmpPipeSimd ||
+                               running == Backend::OmpPipeAvx2;
             if (params.thermalEnabled && fused)
                 std::printf("  termalna eroz. uračunata u 'voda + brzina' (spojeni korak, talus %.1f°)\n",
                             static_cast<double>(params.talusAngleDeg));

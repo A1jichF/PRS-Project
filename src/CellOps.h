@@ -10,8 +10,8 @@
 //    dijeljenje iz jedne grane, pa bez ovoga petlja ostaje skalarna
 //    ("unsupported control flow", bench/results/vec_seq.txt).
 //  * Erozija/depozicija i grana sa stijenom računaju obje strane i biraju
-//    rezultat (u SIMD-u: maska + blend). Upisuje se uvijek, i r (ista vrijednost
-//    ako se ne mijenja).
+//    rezultat (u SIMD-u: maska + blend). b i s se upisuju uvijek; stijena r
+//    samo gdje se mijenja (maskirani upis, da se r ne vraća u RAM bez potrebe).
 //  * Rubovi mreže: hasL/hasR/hasT/hasB govore koji susjedi postoje. U
 //    unutrašnjosti se funkcija poziva s konstantama true, pa se nakon
 //    ugrađivanja (always_inline) provjere izgube. Na rubu su to obične grane.
@@ -164,7 +164,11 @@ PRS_CELL void erode(const ErodeConsts& c, const float* b, const float* d, const 
     const bool erodes = C > si;
     bn[i] = erodes ? bErode : bi + amount;
     s[i]  = erodes ? sErode : si - amount;
-    r[i]  = erodes ? rErode : ri;
+    // Stijena se mijenja rijetko (samo kad je tlo odneseno do kraja), pa se
+    // upisuje samo tada: u SIMD-u maskirani upis (vmaskmovps), koji bez
+    // ijedne promjene ne dira memoriju, pa ni RAM (jedan tok podataka manje).
+    if (erodes && !soilOk)
+        r[i] = rErode;
 }
 
 // ── Faza 5: konzervativni transport sedimenta ───────────────────────────────

@@ -81,6 +81,8 @@ constexpr BackendInfo kBackends[] = {
     {Backend::Avx2, "avx2"},
     {Backend::OmpFusedSimd, "omp-fused-simd"},
     {Backend::OmpFusedAvx2, "omp-fused-avx2"},
+    {Backend::OmpPipeSimd, "omp-pipe-simd"},
+    {Backend::OmpPipeAvx2, "omp-pipe-avx2"},
 };
 
 } // namespace
@@ -99,13 +101,14 @@ Backend parseBackend(std::string_view name)
         if (name == info.name)
             return info.backend;
     throw std::invalid_argument("nepoznat backend: " + std::string(name) +
-                                " (seq, omp, omp-fused, simd, avx2, omp-fused-simd, omp-fused-avx2)");
+                                " (seq, omp, omp-fused, simd, avx2, omp-fused-simd, omp-fused-avx2,"
+                                " omp-pipe-simd, omp-pipe-avx2)");
 }
 
 bool backendUsesThreads(Backend b)
 {
     return b == Backend::Omp || b == Backend::OmpFused || b == Backend::OmpFusedSimd ||
-           b == Backend::OmpFusedAvx2;
+           b == Backend::OmpFusedAvx2 || b == Backend::OmpPipeSimd || b == Backend::OmpPipeAvx2;
 }
 
 Backend availableBackend(Backend b)
@@ -119,6 +122,10 @@ Backend availableBackend(Backend b)
         b = Backend::Seq;
     if (b == Backend::OmpFusedSimd && !cpu::simdKernelsUsable())
         b = Backend::OmpFused;
+    if (b == Backend::OmpPipeAvx2 && !cpu::avx2Available())
+        b = Backend::OmpPipeSimd;
+    if (b == Backend::OmpPipeSimd && !cpu::simdKernelsUsable())
+        b = Backend::OmpFused; // protočno postoji samo sa SIMD redovima
     // OpenMP: bez njega omp kerneli rade s jednom niti (isti rezultat).
     return b;
 }
@@ -168,17 +175,17 @@ void Simulation::step()
         parallel::setSchedule(m_schedule);
     }
 
-    if (backend == Backend::OmpFused || backend == Backend::OmpFusedSimd ||
+    const bool pipe = backend == Backend::OmpPipeSimd || backend == Backend::OmpPipeAvx2;
+    if (pipe || backend == Backend::OmpFused || backend == Backend::OmpFusedSimd ||
         backend == Backend::OmpFusedAvx2) {
         omp::FusedTimes ft;
+        const bool avx = backend == Backend::OmpFusedAvx2 || backend == Backend::OmpPipeAvx2;
         if (backend == Backend::OmpFused)
             omp::stepFused(m_grid, m_params, m_sources, m_bScratch, m_sScratch, m_rateScratch, ft);
         else
             (void)omp::stepFusedSimd(m_grid, m_params, m_sources, m_bScratch, m_sScratch,
-                                     m_rateScratch,
-                                     backend == Backend::OmpFusedAvx2 ? omp::RowSimd::Avx2
-                                                                      : omp::RowSimd::OmpSimd,
-                                     ft);
+                                     m_rateScratch, avx ? omp::RowSimd::Avx2 : omp::RowSimd::OmpSimd,
+                                     ft, pipe);
         // Faze su spojene, pa se ne mogu mjeriti odvojeno (vidi PhaseTimings).
         m_timings.addWater += ft.addWater;
         m_timings.flux     += ft.flux;

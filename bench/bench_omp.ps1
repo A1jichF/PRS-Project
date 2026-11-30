@@ -86,7 +86,8 @@ $steps = @{ 256 = 1000; 512 = 300; 1024 = 80; 2048 = 20 }  # isto kao bench_seq.
 
 # Varijante: tag, argumenti, affinity maska, broj niti p. Oznake su iste kao
 # one koje erosion_cli sam upisuje u CSV (omp8, ompf8, ompf8-dyn4, ...).
-$prefixOf = @{ "omp" = "omp"; "omp-fused" = "ompf"; "omp-fused-simd" = "ompfsimd"; "omp-fused-avx2" = "ompfavx" }
+$prefixOf = @{ "omp" = "omp"; "omp-fused" = "ompf"; "omp-fused-simd" = "ompfsimd"; "omp-fused-avx2" = "ompfavx"
+               "omp-pipe-simd" = "omppsimd"; "omp-pipe-avx2" = "omppavx" }
 $variants = @(@{ Tag = "seq"; Args = "--backend seq"; Mask = $SeqAffinity; P = 1 })
 foreach ($b in $singleList) {
     if ($b -notin @("simd", "avx2")) { throw "Nepoznat -Single backend $b (simd ili avx2)" }
@@ -184,7 +185,7 @@ $summary = foreach ($size in $sizeList) {
             $tp = Median ($r | ForEach-Object { [double]$_.$ph })
             # omp-fused spaja faze (fluks+r, transport+voda+erozija+isparavanje),
             # pa se po fazama ne može porediti sa seq: samo ukupno ubrzanje.
-            $fused = $v.Tag -like "ompf*"
+            $fused = $v.Tag -like "ompf*" -or $v.Tag -like "ompp*"
             $o["S_$ph"] = if ($tp -gt 0 -and -not $fused) { Num ($seqPhase[$ph] / $tp) 2 } else { "" }
         }
         $o["power_mode"] = $powerMode

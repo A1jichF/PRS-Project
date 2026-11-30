@@ -40,7 +40,13 @@ TEST(simd_avx2_detekcija)
 
 namespace {
 
-enum class Impl { Seq, Simd, Avx2, FusedSimd, FusedAvx2 };
+enum class Impl { Seq, Simd, Avx2, FusedSimd, FusedAvx2, PipeSimd, PipeAvx2 };
+
+bool isThreaded(Impl impl)
+{
+    return impl == Impl::FusedSimd || impl == Impl::FusedAvx2 || impl == Impl::PipeSimd ||
+           impl == Impl::PipeAvx2;
+}
 
 const char* implName(Impl impl)
 {
@@ -49,6 +55,8 @@ const char* implName(Impl impl)
     case Impl::Avx2:      return "avx2";
     case Impl::FusedSimd: return "omp-fused-simd";
     case Impl::FusedAvx2: return "omp-fused-avx2";
+    case Impl::PipeSimd:  return "omp-pipe-simd";
+    case Impl::PipeAvx2:  return "omp-pipe-avx2";
     default:              return "seq";
     }
 }
@@ -63,11 +71,13 @@ void stepWith(Impl impl, Grid& g, const Params& p, const std::vector<WaterSource
     const bool flux = p.erosionEnabled && p.sedimentTransport == SedimentTransport::Flux;
     const bool sl   = p.erosionEnabled && p.sedimentTransport == SedimentTransport::SemiLagrangian;
 
-    if (impl == Impl::FusedSimd || impl == Impl::FusedAvx2) {
+    if (isThreaded(impl)) {
         omp::FusedTimes t;
-        const bool simdUsed = omp::stepFusedSimd(
-            g, p, sources, bScratch, sScratch, rateScratch,
-            impl == Impl::FusedAvx2 ? omp::RowSimd::Avx2 : omp::RowSimd::OmpSimd, t);
+        const bool avx      = impl == Impl::FusedAvx2 || impl == Impl::PipeAvx2;
+        const bool pipe     = impl == Impl::PipeSimd || impl == Impl::PipeAvx2;
+        const bool simdUsed = omp::stepFusedSimd(g, p, sources, bScratch, sScratch, rateScratch,
+                                                 avx ? omp::RowSimd::Avx2 : omp::RowSimd::OmpSimd,
+                                                 t, pipe);
         CHECK(simdUsed); // test zove samo dostupne varijante
     } else if (impl == Impl::Seq) {
         seq::addWater(g, p, sources);
@@ -185,19 +195,21 @@ void checkCase(const Case& c, int steps)
     if (cpu::simdKernelsUsable()) {
         impls.push_back(Impl::Simd);
         impls.push_back(Impl::FusedSimd);
+        impls.push_back(Impl::PipeSimd);
     }
     if (cpu::avx2Available()) {
         impls.push_back(Impl::Avx2);
         impls.push_back(Impl::FusedAvx2);
+        impls.push_back(Impl::PipeAvx2);
     }
 
     for (Impl impl : impls) {
-        const bool fused = impl == Impl::FusedSimd || impl == Impl::FusedAvx2;
-        // Spojeni korak: različit broj niti (i više niti nego redova) i
-        // raspodjela ne smiju uticati na rezultat.
+        // Spojeni/protočni korak: različit broj niti (i više niti nego
+        // redova, pa blokovi od 0, 1 ili 2 reda) i raspodjela ne smiju uticati
+        // na rezultat.
         std::vector<int> threadCounts{1};
-        if (fused)
-            threadCounts = {1, 2, 3, 5, 12};
+        if (isThreaded(impl))
+            threadCounts = {1, 2, 3, 5, 7, 12};
         for (int threads : threadCounts) {
             gThreads = threads;
             parallel::setThreads(threads);
@@ -272,7 +284,8 @@ TEST(simd_bit_identican_uske_mreze)
 TEST(simd_nazivi_backenda)
 {
     for (Backend b : {Backend::Seq, Backend::Omp, Backend::OmpFused, Backend::Simd, Backend::Avx2,
-                      Backend::OmpFusedSimd, Backend::OmpFusedAvx2})
+                      Backend::OmpFusedSimd, Backend::OmpFusedAvx2, Backend::OmpPipeSimd,
+                      Backend::OmpPipeAvx2})
         CHECK(parseBackend(backendName(b)) == b);
     bool threw = false;
     try {
@@ -290,6 +303,7 @@ TEST(simd_nazivi_backenda)
     if (cpu::avx2Available()) {
         CHECK(availableBackend(Backend::Avx2) == Backend::Avx2);
         CHECK(availableBackend(Backend::OmpFusedAvx2) == Backend::OmpFusedAvx2);
+        CHECK(availableBackend(Backend::OmpPipeAvx2) == Backend::OmpPipeAvx2);
     } else {
         CHECK(availableBackend(Backend::Avx2) != Backend::Avx2);
         CHECK(availableBackend(Backend::OmpFusedAvx2) != Backend::OmpFusedAvx2);
@@ -327,16 +341,20 @@ TEST(simd_simulation_backendi_bit_identicni)
         for (bool thermal : {false, true}) {
             Simulation ref = simForBackend(t, thermal);
             ref.run(120);
-            for (Backend b : {Backend::Simd, Backend::Avx2, Backend::OmpFusedSimd, Backend::OmpFusedAvx2}) {
+            for (Backend b : {Backend::Simd, Backend::Avx2, Backend::OmpFusedSimd,
+                              Backend::OmpFusedAvx2, Backend::OmpPipeSimd, Backend::OmpPipeAvx2}) {
                 Simulation sim = simForBackend(t, thermal);
                 sim.setBackend(b);
                 sim.setThreads(4);
                 sim.run(120);
                 const Case c{77, 61, t};
                 gThreads = sim.effectiveThreads();
-                const Impl impl = b == Backend::Simd ? Impl::Simd
-                                : b == Backend::Avx2 ? Impl::Avx2
-                                : b == Backend::OmpFusedSimd ? Impl::FusedSimd : Impl::FusedAvx2;
+                const Impl impl = b == Backend::Simd           ? Impl::Simd
+                                : b == Backend::Avx2           ? Impl::Avx2
+                                : b == Backend::OmpFusedSimd   ? Impl::FusedSimd
+                                : b == Backend::OmpFusedAvx2   ? Impl::FusedAvx2
+                                : b == Backend::OmpPipeSimd    ? Impl::PipeSimd
+                                                               : Impl::PipeAvx2;
                 CHECK(sameBits("b", ref.grid().b, sim.grid().b, c, impl));
                 CHECK(sameBits("d", ref.grid().d, sim.grid().d, c, impl));
                 CHECK(sameBits("s", ref.grid().s, sim.grid().s, c, impl));

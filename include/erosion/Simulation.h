@@ -41,21 +41,25 @@ enum class Backend {
     Simd,         ///< erosion::simd (`#pragma omp simd`), jedna nit
     Avx2,         ///< erosion::avx2 (ručni AVX2 intrinsics), jedna nit
     OmpFusedSimd, ///< OmpFused, red obrađuje erosion::simd
-    OmpFusedAvx2, ///< OmpFused, red obrađuje erosion::avx2 (najbrže)
+    OmpFusedAvx2, ///< OmpFused, red obrađuje erosion::avx2
+    OmpPipeSimd,  ///< OmpFusedSimd, B i C protočno kroz cache (static blokovi)
+    OmpPipeAvx2,  ///< OmpFusedAvx2, B i C protočno kroz cache (static blokovi)
 };
 
-/// "seq", "omp", "omp-fused", "simd", "avx2", "omp-fused-simd", "omp-fused-avx2"
+/// "seq", "omp", "omp-fused", "simd", "avx2", "omp-fused-simd", "omp-fused-avx2",
+/// "omp-pipe-simd", "omp-pipe-avx2"
 [[nodiscard]] const char* backendName(Backend b);
 
 /// Obrnuto od backendName; baca std::invalid_argument za nepoznat naziv.
 [[nodiscard]] Backend parseBackend(std::string_view name);
 
-/// Da li backend koristi OpenMP niti (Omp, OmpFused, OmpFusedSimd, OmpFusedAvx2).
+/// Da li backend koristi OpenMP niti (Omp i svi OmpFused* / OmpPipe*).
 [[nodiscard]] bool backendUsesThreads(Backend b);
 
 /// Backend koji se stvarno izvršava na ovom računaru: SIMD backend bez
 /// potrebne podrške u procesoru pada na najbližu verziju bez nje
-/// (Avx2 -> Simd -> Seq, OmpFusedAvx2 -> OmpFusedSimd -> OmpFused), a OpenMP
+/// (Avx2 -> Simd -> Seq, OmpFusedAvx2 -> OmpFusedSimd -> OmpFused,
+/// OmpPipeAvx2 -> OmpPipeSimd -> OmpFused), a OpenMP
 /// backend bez OpenMP-a na jednu nit (rezultat je isti, bit-identičan).
 [[nodiscard]] Backend availableBackend(Backend b);
 
