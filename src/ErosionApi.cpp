@@ -34,16 +34,24 @@ thread_local std::string tLastError;
 void setError(std::string msg) { tLastError = std::move(msg); }
 void clearError() { tLastError.clear(); }
 
+/// Od ovoliko ćelija naviše se s nitima koristi protočni korak (B i C kroz
+/// cache): na 1024² i 2048² je 20–30 % brži, a na 256²/512² nije
+/// (bench/results/simd_pipe_summary.csv).
+constexpr std::size_t kPipeMinCells = 1024u * 1024u;
+
 /// Značenje `threads` iz prs_erosion_set_threads: 1 = jedna nit, > 1 =
 /// OpenMP s n niti, <= 0 = OpenMP sa zadanim brojem niti. Uvijek najbrža
 /// izmjerena varijanta: AVX2 (ako ga procesor nema, Simulation sam pada na
-/// SSE2 omp simd ili skalarno), a s nitima spojeni korak s guided
-/// raspodjelom (bench/results/omp_schedule_summary.csv). Rezultat je u
-/// svim slučajevima bit-identičan sekvencijalnoj verziji.
+/// SSE2 omp simd ili skalarno); s nitima na malim mrežama spojeni korak s
+/// guided raspodjelom, a od 1024² protočni korak (uvijek statički).
+/// Veličina mreže je fiksna za handle (reset i setup_river je zadržavaju).
+/// Rezultat je u svim slučajevima bit-identičan sekvencijalnoj verziji.
 void applyThreads(erosion::Simulation& s, int threads)
 {
     if (threads == 1) {
         s.setBackend(erosion::Backend::Avx2);
+    } else if (s.grid().cellCount() >= kPipeMinCells) {
+        s.setBackend(erosion::Backend::OmpPipeAvx2);
     } else {
         s.setBackend(erosion::Backend::OmpFusedAvx2);
         s.setSchedule({erosion::parallel::ScheduleKind::Guided, 0});

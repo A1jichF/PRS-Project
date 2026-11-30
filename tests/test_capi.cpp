@@ -389,7 +389,8 @@ TEST(capi_niti_bit_identicno_sekvencijalnoj)
     ref.run(200);
     const Grid& r = ref.grid();
 
-    for (int threads : {4, 0}) {
+    // 1 = AVX2 s jednom niti, 4 i 0 = niti + AVX2 (spojeni korak).
+    for (int threads : {1, 4, 0}) {
         PrsErosionParams cp;
         prs_erosion_default_params(&cp);
         cp.rainRate = 0.01f;
@@ -409,6 +410,35 @@ TEST(capi_niti_bit_identicno_sekvencijalnoj)
         CHECK(maxDiff(prs_erosion_velocity_y(sim), r.v) == 0.0f);
         prs_erosion_destroy(sim);
     }
+}
+
+TEST(capi_niti_velika_mreza_protocno_bit_identicno)
+{
+    // Od 1024² DLL s nitima bira protočni korak (omp-pipe-avx2); par koraka
+    // je dovoljno da prođu svi prolazi i granice blokova redova.
+    Grid g = fbmGrid(1024);
+    Params p;
+    p.rainRate = 0.01f;
+    Simulation ref(g, p);
+    ref.addSource(WaterSource{300, 400, 6.0f, 2.0f});
+    ref.run(4);
+    const Grid& r = ref.grid();
+
+    PrsErosionParams cp;
+    prs_erosion_default_params(&cp);
+    cp.rainRate = 0.01f;
+    PrsErosion* sim = prs_erosion_create(g.width, g.height, g.cellSize, g.b.data(), &cp);
+    CHECK(sim != nullptr);
+    if (!sim)
+        return;
+    CHECK(prs_erosion_set_threads(sim, 5) == 1);
+    CHECK(prs_erosion_add_source(sim, 300, 400, 6.0f, 2.0f) == 1);
+    prs_erosion_step(sim, 4);
+    CHECK(maxDiff(prs_erosion_terrain(sim), r.b) == 0.0f);
+    CHECK(maxDiff(prs_erosion_water(sim), r.d) == 0.0f);
+    CHECK(maxDiff(prs_erosion_sediment(sim), r.s) == 0.0f);
+    CHECK(maxDiff(prs_erosion_velocity_x(sim), r.u) == 0.0f);
+    prs_erosion_destroy(sim);
 }
 
 TEST(capi_niti_postavka_i_reset)

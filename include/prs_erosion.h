@@ -210,7 +210,8 @@ PRS_EROSION_API void prs_erosion_step(PrsErosion* sim, int steps);
 
 /* Koliko niti koristi prs_erosion_step:
  *   threads == 1: jedna nit, AVX2 (8 ćelija po instrukciji)
- *   threads >  1: OpenMP s toliko niti, svaka nit radi AVX2
+ *   threads >  1: OpenMP s toliko niti, svaka nit radi AVX2 (od 1024²
+ *                 ćelija naviše protočno, da se manje čita iz RAM-a)
  *   threads <= 0: OpenMP sa zadanim brojem niti (OMP_NUM_THREADS ili svi
  *                 logički procesori, vidi prs_erosion_max_threads)
  * Bez poziva ove funkcije radi sekvencijalna referentna verzija (1 nit, bez
