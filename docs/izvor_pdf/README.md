@@ -41,3 +41,14 @@ Brojke su iz mjerenja opisanih u README-u.
 ```powershell
 python docs\izvor_pdf\make_pdf_popravke.py docs\lab4_OpenMP\PRS_popravke_voda_erozija.pdf
 ```
+
+# Izvor za PRS_SIMD.pdf
+
+SIMD (AVX2) vektorizacija, isti lab kao OpenMP (zato je PDF u `docs/lab4_OpenMP/`).
+Brojke se čitaju iz `bench/results/simd_summary.csv`, `simd_pipe_summary.csv`,
+`vec_seq.txt` i `vec_simd.txt`. Paleta grafikona je ista kao u `make_pdf_omp.py`
+(provjerena validatorom; svaki grafikon ima tabelu s brojkama).
+
+```powershell
+python docs\izvor_pdf\make_pdf_simd.py docs\lab4_OpenMP\PRS_SIMD.pdf
+```

@@ -13,6 +13,7 @@ Pregledi urađenog za tim (folder [docs/](docs/)):
 - [VTune_sekvencijalna.md](docs/lab2_stijena_DLL_VTune/VTune_sekvencijalna.md): sva VTune mjerenja sekvencijalne verzije prije optimizacije, zaključci i plan.
 - [PRS_OpenMP.pdf](docs/lab4_OpenMP/PRS_OpenMP.pdf): OpenMP paralelizacija, mjerenja i zaključci (29. 11. 2026). Ukratko i ovdje, u sekciji [OpenMP paralelizacija](#openmp-paralelizacija).
 - [PRS_popravke_voda_erozija.pdf](docs/lab4_OpenMP/PRS_popravke_voda_erozija.pdf): popravke poslije OpenMP laba: termalna erozija, shaderi, prigušenje talasa, ograničenje brzine, zašto nema potoka između jezera (29. 11. 2026).
+- [PRS_SIMD.pdf](docs/lab4_OpenMP/PRS_SIMD.pdf): SIMD (AVX2) vektorizacija i spajanje s OpenMP nitima, mjerenja, analiza memorije (30. 11. 2026). Ukratko i ovdje, u sekciji [SIMD vektorizacija (AVX2)](#simd-vektorizacija-avx2).
 
 Folder [Izvori/](Izvori/) sadrži naučne radove, linkove i ostale dokumente projekta.
 
@@ -46,7 +47,7 @@ C++20 i CMake. Teren je mreža `N × N` ćelija, a svaka ćelija čuva: visinu t
 
    Ulaz: generisani teren (Perlin/fBm šum) ili DEM. Izlaz: heightmap kao PGM/PNG.
    Metrike: vrijeme po koraku, broj ažuriranih ćelija u sekundi (cells/s), očuvanje mase vode i materijala.
-2. **SIMD.** Kernele fluksa i erozije pišemo u tri verzije: skalarna, `#pragma omp simd` i ručni AVX2/FMA intrinsics.
+2. **SIMD.** Kernele fluksa i erozije pišemo u tri verzije: skalarna, `#pragma omp simd` i ručni AVX2 intrinsics (bez FMA, da rezultat ostane bit-identičan). Urađeno, vidi [SIMD vektorizacija (AVX2)](#simd-vektorizacija-avx2).
 3. **OpenMP.** Paralelizacija svakog koraka po redovima mreže (`parallel for`, poređenje `static` i `dynamic` rasporeda). Koristimo double-buffering da nema data race-a između čitanja susjeda i pisanja. Advekcija sedimenta je nepravilan pristup memoriji, pa nju posebno mjerimo. Probat ćemo i blokovsku (tiled) podjelu zbog keša.
 4. **Mjerenja.** Veličine mreže ∈ {256², 512², 1024², 2048²}, niti ∈ {1, 2, 4, 8}, ubrzanje i efikasnost u odnosu na sekvencijalnu verziju, te strong i weak scaling.
 
@@ -89,6 +90,11 @@ build/erosion_cli --scenario river --steps 10000 --diff-out diff.pgm --no-bedroc
 
 # OpenMP: spojeni korak, 8 niti, guided raspodjela (rezultat isti kao seq)
 build/erosion_cli --size 512 --rain 0.02 --steps 300 --backend omp-fused --threads 8 --schedule guided
+
+# SIMD: AVX2 na jednoj niti; niti + AVX2; za velike mreže protočno kroz cache
+build/erosion_cli --size 256 --rain 0.02 --steps 1000 --backend avx2
+build/erosion_cli --size 512 --rain 0.02 --steps 300 --backend omp-fused-avx2 --threads 8 --schedule guided
+build/erosion_cli --size 2048 --rain 0.02 --steps 20 --backend omp-pipe-avx2 --threads 4
 ```
 
 Na Windowsu s MSYS2 (UCRT64) GCC-om programi se linkuju statički (`-static`), pa rade i kad MSYS2 nije na PATH-u.
@@ -204,14 +210,15 @@ Detalji (DLL, kontrole, šta se dešava u svakom frameu): [docs/erosion.md u for
 | [include/erosion/TerrainGen.h](include/erosion/TerrainGen.h) | Deterministički fBm generator terena. |
 | [include/erosion/ImageIO.h](include/erosion/ImageIO.h) | Čitanje i pisanje PGM-a (8 i 16 bita). |
 | [include/erosion/Diagnostics.h](include/erosion/Diagnostics.h) | Ukupna masa vode i materijala, min/max, poređenje polja, CFL. |
-| [include/erosion/Kernels.h](include/erosion/Kernels.h) | Kerneli po fazama: `seq::` (referentni, [KernelsSeq.cpp](src/KernelsSeq.cpp)) i `omp::` (OpenMP, [KernelsOmp.cpp](src/KernelsOmp.cpp)), plus `omp::stepFused` (cijeli korak u 3 prolaza). |
-| [include/erosion/Parallel.h](include/erosion/Parallel.h) | Broj niti i raspodjela (`schedule`) za OpenMP; radi i bez OpenMP-a. |
-| [include/erosion/Simulation.h](include/erosion/Simulation.h) | Poziva kernele redom i mjeri vrijeme po fazi; bira backend (`Seq`, `Omp`, `OmpFused`), broj niti i raspodjelu. |
+| [include/erosion/Kernels.h](include/erosion/Kernels.h) | Kerneli po fazama: `seq::` (referentni, [KernelsSeq.cpp](src/KernelsSeq.cpp)), `omp::` (OpenMP, [KernelsOmp.cpp](src/KernelsOmp.cpp)), `simd::` (`#pragma omp simd`, [KernelsSimd.cpp](src/KernelsSimd.cpp)) i `avx2::` (intrinsics, [KernelsAvx2.cpp](src/KernelsAvx2.cpp)), plus `omp::stepFused` / `omp::stepFusedSimd` (cijeli korak u 3 prolaza, s SIMD redovima, opciono protočno). |
+| [src/CellOps.h](src/CellOps.h), [src/RowKernels.h](src/RowKernels.h) | Matematika jedne ćelije bez grananja (zajednička za SIMD rubove) i SIMD funkcije za jedan red mreže (za spajanje s nitima). |
+| [include/erosion/Parallel.h](include/erosion/Parallel.h), [include/erosion/Cpu.h](include/erosion/Cpu.h) | Broj niti i raspodjela (`schedule`) za OpenMP; provjera AVX2 pri pokretanju. Radi i bez OpenMP-a/AVX2. |
+| [include/erosion/Simulation.h](include/erosion/Simulation.h) | Poziva kernele redom i mjeri vrijeme po fazi; bira backend (`Seq`, `Omp`, `OmpFused`, `Simd`, `Avx2`, `OmpFusedSimd/Avx2`, `OmpPipeSimd/Avx2`), broj niti i raspodjelu; bez AVX2 sam pada na najbližu verziju. |
 | [include/erosion/Scenarios.h](include/erosion/Scenarios.h) | Početna stanja: mirno jezero, punjenje do nivoa, dam-break, rijeka u koritu od stijene. |
 | [include/prs_erosion.h](include/prs_erosion.h) | C interfejs za DLL (`prs_erosion.dll`), koji koristi engine. |
 | [apps/erosion_cli/](apps/erosion_cli/) | Komandna linija: generisanje i učitavanje terena (kasnije i simulacija). |
 | [tests/](tests/) | Testovi bez vanjskih zavisnosti. |
-| [bench/](bench/) | Skripte za mjerenje (`bench_seq.ps1`, `bench_omp.ps1`), mikro-test granica mašine (`micro_limits.cpp`) i rezultati (`bench/results/`). |
+| [bench/](bench/) | Skripte za mjerenje (`bench_seq.ps1`, `bench_omp.ps1`, `bench_simd.ps1`), izvještaj auto-vektorizacije (`vec_report.ps1`), mikro-test granica mašine (`micro_limits.cpp`) i rezultati (`bench/results/`). |
 
 Biblioteka `erosion` ne zavisi ni od kakve grafike, pa se kasnije može uključiti u [opengl-forward-renderer](https://github.com/bakir004/opengl-forward-renderer) kao zasebna scena.
 
@@ -288,7 +295,46 @@ Sirovi podaci i sažeci: [omp](bench/results/omp_summary.csv) (prvo mjerenje), [
 4. **Cijena OpenMP-a s 1 niti:** `omp`/`omp-fused` s 1 niti su 0–22 % sporiji od `seq` na 256²–1024² (regije, `schedule(runtime)`, složenija spojena petlja). Spajanje se isplati tek s više niti.
 5. **Najbolje ukupno:** `omp-fused` + `guided` ili `dynamic,4`, s 8–12 niti za male mreže i 4 niti za velike. Tu varijantu koristi i DLL (`prs_erosion_set_threads`).
 
-Moguće dalje: vlastita barijera s aktivnim čekanjem (spin) umjesto libgomp-ove (najviše bi pomogla 256²/512²), SIMD unutrašnje petlje, te blokovska (tiled) obrada da se manje čita iz RAM-a na velikim mrežama.
+Moguće dalje: vlastita barijera s aktivnim čekanjem (spin) umjesto libgomp-ove (najviše bi pomogla 256²/512²), SIMD unutrašnje petlje, te blokovska (tiled) obrada da se manje čita iz RAM-a na velikim mrežama. (SIMD i protočna obrada kroz cache su urađeni, vidi sljedeću sekciju.)
+
+## SIMD vektorizacija (AVX2)
+
+Detaljno: [docs/lab4_OpenMP/PRS_SIMD.pdf](docs/lab4_OpenMP/PRS_SIMD.pdf). Sve verzije daju **bit-identičan** rezultat kao `seq` (svih 10 polja, bit po bit, [tests/test_simd.cpp](tests/test_simd.cpp)).
+
+### Šta kompajler sam radi
+
+GCC `-O3 -mavx2` je u sekvencijalnom kodu vektorizovao samo **2 od 20 petlji** (kiša i isparavanje, [bench/results/vec_seq.txt](bench/results/vec_seq.txt)). Sve ostale odbija s `unsupported control flow`: rubovi mreže (`if (x > 0)`), grana erozija/depozicija i uslovno dijeljenje. Izvještaj pravi [bench/vec_report.ps1](bench/vec_report.ps1).
+
+### Dvije SIMD varijante
+
+1. **`#pragma omp simd`** ([KernelsSimd.cpp](src/KernelsSimd.cpp)). Matematika ćelije je prepisana bez grananja ([CellOps.h](src/CellOps.h)): dijeli se uvijek, a rezultat se bira (`?:`); erozija i depozicija (i grana sa stijenom) računaju obje strane. Rubni stupci i redovi su skalarni, unutrašnjost reda (`x = 1..W-2`) je `omp simd` petlja. Uz to je potreban `-fno-trapping-math` (samo za SIMD fajlove): uz zadani `-ftrapping-math` GCC i množenje u jednoj grani `?:` smatra mogućim FP izuzetkom i ne smije ga izračunati unaprijed. To ne mijenja nijednu vrijednost (nije `-ffast-math`). Rezultat: vektorizovano svih 8 ciljanih petlji, 8 float-ova po instrukciji ([vec_simd.txt](bench/results/vec_simd.txt)).
+2. **Ručni AVX2 intrinsics** ([KernelsAvx2.cpp](src/KernelsAvx2.cpp)): isti raspored, `__m256`, izbor preko `blendv`. Bit-identičnost: bez FMA (`-mavx2` bez `-mfma`, `-ffp-contract=off`), isti redoslijed sabiranja, `std::max(a,b)` = `_mm256_max_ps(b,a)`, poređenja `_CMP_*_OQ`.
+
+AVX2 kod je samo u fajlovima prevedenim s `-mavx2`; ostatak biblioteke je običan x86-64, a AVX2 se poziva tek kad provjera pri pokretanju ([Cpu.h](include/erosion/Cpu.h)) potvrdi da ga procesor ima. Inače `avx2` → `simd` (SSE2) → `seq`. Provjereno je da AVX2 objekti izvoze samo svoje funkcije (nijedna dijeljena inline kopija ne može završiti u kodu za stari procesor).
+
+### Spajanje s nitima
+
+SIMD kerneli rade po redovima ([RowKernels.h](src/RowKernels.h)), pa ih spojeni OpenMP korak (jedna regija, 2 barijere) poziva za svaki red: `omp-fused-simd` / `omp-fused-avx2`. Za velike mreže `omp-pipe-simd` / `omp-pipe-avx2` rade **protočno**: svaka nit u svom bloku redova računa fluks reda y pa odmah transport, vodu i eroziju reda y−1, pa se fluks, `b`, `d` i udio sedimenta čitaju iz L2 cachea umjesto iz RAM-a (granični redovi blokova se računaju prije barijere). Stijena `r` se upisuje samo gdje se mijenja (maskirani upis).
+
+### Rezultati
+
+Ubrzanje prema `seq` iz iste sesije, medijan 5 pokretanja, punjač, "Best performance" ([simd_summary.csv](bench/results/simd_summary.csv), protočno: [simd_pipe_summary.csv](bench/results/simd_pipe_summary.csv)):
+
+| N | `simd` (1 nit) | `avx2` (1 nit) | samo OpenMP (najbolje) | SIMD + niti (najbolje) |
+|---|---|---|---|---|
+| 256² | 6,33× | 5,95× | 2,57× | **7,96×** (`omp-fused-avx2`, 2 niti, 0,187 ms) |
+| 512² | 4,14× | 4,30× | 3,33× | **8,45×** (`omp-fused-avx2`, 8 niti, guided, 0,601 ms) |
+| 1024² | 1,51× | 1,57× | 2,02× | **3,01×** (`omp-pipe-simd`, 2 niti, 4,97 ms) |
+| 2048² | 1,29× | 1,32× | 2,11× | **2,86×** (`omp-pipe-simd`, 4 niti, 21,5 ms) |
+
+1. **Na malim mrežama SIMD daje više od niti:** jedna AVX2 nit (6×) je brža od najboljeg OpenMP rezultata (2,6×, 10 niti); dijeljenje, koje je bilo usko grlo (VTune: FP divider 52 %), sada ide po 8.
+2. **Ručni AVX2 ≈ `omp simd`:** razlika je u granicama šuma. Kad je kod pripremljen (bez grana i uslovnog dijeljenja), kompajler vektorizuje jednako dobro, a `omp simd` je kraći i prenosiv.
+3. **Velike mreže ograničava RAM:** spojeni korak prenosi ~28 float-ova (112 B) po ćeliji; na 2048² to je 470 MB po koraku, uz ~16 GB/s ≈ 29 ms, a izmjereno je 27–29 ms. Pomaže samo manje čitanja iz RAM-a: spajanje faza (`ompfavx1` 2,0× prema `avx2` 1,3× na 2048²) i protočna obrada kroz cache (dodatnih −20 do −30 % na 1024²/2048²).
+4. **Niti uz SIMD:** na 256² su najbolje 2 niti (oba P-jezgra); s više niti dodaju se E-jezgra (2× sporija) i barijere (8–48 µs) na korak od ~0,2 ms, pa je 8 niti sporije (0,29 ms) od 2 (0,19 ms).
+
+DLL (`prs_erosion_set_threads`) bira najbržu varijantu sam: 1 nit = `avx2`, više niti = `omp-fused-avx2` + guided, a od 1024² naviše `omp-pipe-avx2`. Renderer koristi zadano 2 niti (256²).
+
+Apsolutna vremena u ovoj sesiji su ~45 % veća nego u ranijim (seq 256²: 1,49 ms prema 0,97); provjereno je da je seq iz commita prije SIMD-a jednako brz kao sadašnji, pa je to stanje mašine, a ubrzanja (ista sesija) važe.
 
 ## Odstupanja od Mei et al. 2007
 
