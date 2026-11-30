@@ -34,16 +34,18 @@ thread_local std::string tLastError;
 void setError(std::string msg) { tLastError = std::move(msg); }
 void clearError() { tLastError.clear(); }
 
-/// Značenje `threads` iz prs_erosion_set_threads: 1 = seq, > 1 = OpenMP s n
-/// niti, <= 0 = OpenMP sa zadanim brojem niti. OpenMP = najbrža izmjerena
-/// varijanta: spojeni korak s guided raspodjelom (bench/results/
-/// omp_fused_summary.csv, omp_schedule_summary.csv); rezultat je isti.
+/// Značenje `threads` iz prs_erosion_set_threads: 1 = jedna nit, > 1 =
+/// OpenMP s n niti, <= 0 = OpenMP sa zadanim brojem niti. Uvijek najbrža
+/// izmjerena varijanta: AVX2 (ako ga procesor nema, Simulation sam pada na
+/// SSE2 omp simd ili skalarno), a s nitima spojeni korak s guided
+/// raspodjelom (bench/results/omp_schedule_summary.csv). Rezultat je u
+/// svim slučajevima bit-identičan sekvencijalnoj verziji.
 void applyThreads(erosion::Simulation& s, int threads)
 {
     if (threads == 1) {
-        s.setBackend(erosion::Backend::Seq);
+        s.setBackend(erosion::Backend::Avx2);
     } else {
-        s.setBackend(erosion::Backend::OmpFused);
+        s.setBackend(erosion::Backend::OmpFusedAvx2);
         s.setSchedule({erosion::parallel::ScheduleKind::Guided, 0});
     }
     s.setThreads(threads > 1 ? threads : 0);

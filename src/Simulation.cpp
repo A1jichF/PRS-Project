@@ -1,8 +1,11 @@
 #include "erosion/Simulation.h"
 
+#include "erosion/Cpu.h"
 #include "erosion/Parallel.h"
 
 #include <chrono>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace erosion {
@@ -40,11 +43,89 @@ constexpr KernelSet kOmpKernels{
     &omp::erodeDeposit, &omp::advectSediment, &omp::evaporate, &omp::thermalErosion,
 };
 
+constexpr KernelSet kSimdKernels{
+    &simd::addWater, &simd::computeFlux, &simd::transportSedimentFlux, &simd::updateWaterAndVelocity,
+    &simd::erodeDeposit, &simd::advectSediment, &simd::evaporate, &simd::thermalErosion,
+};
+
+#ifdef PRS_HAS_AVX2
+constexpr KernelSet kAvx2Kernels{
+    &avx2::addWater, &avx2::computeFlux, &avx2::transportSedimentFlux, &avx2::updateWaterAndVelocity,
+    &avx2::erodeDeposit, &avx2::advectSediment, &avx2::evaporate, &avx2::thermalErosion,
+};
+#endif
+
+/// Kerneli za backend bez spojenog koraka (Seq, Omp, Simd, Avx2).
+const KernelSet& kernelsFor(Backend b)
+{
+    switch (b) {
+    case Backend::Omp:  return kOmpKernels;
+    case Backend::Simd: return kSimdKernels;
+#ifdef PRS_HAS_AVX2
+    case Backend::Avx2: return kAvx2Kernels;
+#endif
+    default:            return kSeqKernels;
+    }
+}
+
+struct BackendInfo {
+    Backend     backend;
+    const char* name;
+};
+
+constexpr BackendInfo kBackends[] = {
+    {Backend::Seq, "seq"},
+    {Backend::Omp, "omp"},
+    {Backend::OmpFused, "omp-fused"},
+    {Backend::Simd, "simd"},
+    {Backend::Avx2, "avx2"},
+    {Backend::OmpFusedSimd, "omp-fused-simd"},
+    {Backend::OmpFusedAvx2, "omp-fused-avx2"},
+};
+
 } // namespace
+
+const char* backendName(Backend b)
+{
+    for (const BackendInfo& info : kBackends)
+        if (info.backend == b)
+            return info.name;
+    return "?";
+}
+
+Backend parseBackend(std::string_view name)
+{
+    for (const BackendInfo& info : kBackends)
+        if (name == info.name)
+            return info.backend;
+    throw std::invalid_argument("nepoznat backend: " + std::string(name) +
+                                " (seq, omp, omp-fused, simd, avx2, omp-fused-simd, omp-fused-avx2)");
+}
+
+bool backendUsesThreads(Backend b)
+{
+    return b == Backend::Omp || b == Backend::OmpFused || b == Backend::OmpFusedSimd ||
+           b == Backend::OmpFusedAvx2;
+}
+
+Backend availableBackend(Backend b)
+{
+    // SIMD: AVX2 -> omp simd (prevedeno s -mavx2 ili SSE2) -> skalarno.
+    if (b == Backend::Avx2 && !cpu::avx2Available())
+        b = Backend::Simd;
+    if (b == Backend::OmpFusedAvx2 && !cpu::avx2Available())
+        b = Backend::OmpFusedSimd;
+    if (b == Backend::Simd && !cpu::simdKernelsUsable())
+        b = Backend::Seq;
+    if (b == Backend::OmpFusedSimd && !cpu::simdKernelsUsable())
+        b = Backend::OmpFused;
+    // OpenMP: bez njega omp kerneli rade s jednom niti (isti rezultat).
+    return b;
+}
 
 int Simulation::effectiveThreads() const
 {
-    if (m_backend == Backend::Seq || !parallel::openmpEnabled())
+    if (!backendUsesThreads(m_backend) || !parallel::openmpEnabled())
         return 1;
     return m_threads > 0 ? m_threads : parallel::defaultThreads();
 }
@@ -81,14 +162,23 @@ void Simulation::step()
 
     // Svaki korak, jer broj niti i raspodjela su postavke niti koja zove
     // step(), a i druga simulacija u istoj niti ih je mogla promijeniti.
-    if (m_backend != Backend::Seq) {
+    const Backend backend = effectiveBackend();
+    if (backendUsesThreads(backend)) {
         parallel::setThreads(m_threads); // 0 vraća na zadano
         parallel::setSchedule(m_schedule);
     }
 
-    if (m_backend == Backend::OmpFused) {
+    if (backend == Backend::OmpFused || backend == Backend::OmpFusedSimd ||
+        backend == Backend::OmpFusedAvx2) {
         omp::FusedTimes ft;
-        omp::stepFused(m_grid, m_params, m_sources, m_bScratch, m_sScratch, m_rateScratch, ft);
+        if (backend == Backend::OmpFused)
+            omp::stepFused(m_grid, m_params, m_sources, m_bScratch, m_sScratch, m_rateScratch, ft);
+        else
+            (void)omp::stepFusedSimd(m_grid, m_params, m_sources, m_bScratch, m_sScratch,
+                                     m_rateScratch,
+                                     backend == Backend::OmpFusedAvx2 ? omp::RowSimd::Avx2
+                                                                      : omp::RowSimd::OmpSimd,
+                                     ft);
         // Faze su spojene, pa se ne mogu mjeriti odvojeno (vidi PhaseTimings).
         m_timings.addWater += ft.addWater;
         m_timings.flux     += ft.flux;
@@ -100,7 +190,7 @@ void Simulation::step()
         return;
     }
 
-    const KernelSet& k = m_backend == Backend::Omp ? kOmpKernels : kSeqKernels;
+    const KernelSet& k = kernelsFor(backend);
 
     const auto t0 = Clock::now();
     k.addWater(m_grid, m_params, m_sources);

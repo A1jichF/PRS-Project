@@ -3,7 +3,8 @@
 // Ista podjela kao erosion::simd (src/KernelsSimd.cpp): u svakom unutrašnjem
 // redu x = 1..W-2 ide po 8 ćelija (__m256), a ostatak reda (manje od 8
 // ćelija), rubni stupci i prvi/zadnji red idu skalarno kroz src/CellOps.h.
-// Jedna nit.
+// Kerneli su napisani po redovima (xxxRow); iste funkcije koristi i
+// omp::stepFusedRows preko rowKernels() (src/RowKernels.h).
 //
 // Bit-identično sa seq (tests/test_simd.cpp), jer:
 //  * _mm256_add/sub/mul/div/sqrt_ps su tačno zaokruženi po IEEE 754, isto
@@ -24,6 +25,7 @@
 #include "erosion/Kernels.h"
 #include "erosion/Params.h"
 #include "CellOps.h"
+#include "RowKernels.h"
 
 #include <immintrin.h>
 
@@ -34,6 +36,8 @@
 namespace erosion::avx2 {
 
 namespace {
+
+using rows::StepCtx;
 
 constexpr int kLanes = 8;
 
@@ -50,95 +54,52 @@ inline __m256 select(__m256 cond, __m256 yes, __m256 no) { return _mm256_blendv_
 inline __m256 lt(__m256 a, __m256 b) { return _mm256_cmp_ps(a, b, _CMP_LT_OQ); }
 inline __m256 gt(__m256 a, __m256 b) { return _mm256_cmp_ps(a, b, _CMP_GT_OQ); }
 
-/// Prolaz po redovima: `edge(i, hasL, hasR, hasT, hasB)` za skalarne ćelije
-/// (rubovi i ostatak reda, s hasX = true u unutrašnjosti), `vec(i)` za 8
-/// ćelija i..i+7 unutrašnjosti.
+/// Red y: `edge(i, hasL, hasR, hasT, hasB)` za skalarne ćelije (rubovi i
+/// ostatak reda, s hasX = true u unutrašnjosti), `vec(i)` za 8 ćelija i..i+7.
 template <class Edge, class Vec>
-inline void forEachRow(int W, int H, Edge&& edge, Vec&& vec)
+inline void walkRow(int W, int H, int y, Edge&& edge, Vec&& vec)
 {
-    for (int y = 0; y < H; ++y) {
-        const std::size_t row  = static_cast<std::size_t>(y) * static_cast<std::size_t>(W);
-        const bool        hasT = y > 0;
-        const bool        hasB = y < H - 1;
-        if (!hasT || !hasB || W < 3) {
-            for (int x = 0; x < W; ++x)
-                edge(row + static_cast<std::size_t>(x), x > 0, x < W - 1, hasT, hasB);
-            continue;
-        }
-        edge(row, false, true, true, true);
-        int x = 1;
-        for (; x + kLanes <= W - 1; x += kLanes)
-            vec(row + static_cast<std::size_t>(x));
-        for (; x < W - 1; ++x)
-            edge(row + static_cast<std::size_t>(x), true, true, true, true);
-        edge(row + static_cast<std::size_t>(W - 1), true, false, true, true);
+    const std::size_t row  = static_cast<std::size_t>(y) * static_cast<std::size_t>(W);
+    const bool        hasT = y > 0;
+    const bool        hasB = y < H - 1;
+    if (!hasT || !hasB || W < 3) {
+        for (int x = 0; x < W; ++x)
+            edge(row + static_cast<std::size_t>(x), x > 0, x < W - 1, hasT, hasB);
+        return;
     }
+    edge(row, false, true, true, true);
+    int x = 1;
+    for (; x + kLanes <= W - 1; x += kLanes)
+        vec(row + static_cast<std::size_t>(x));
+    for (; x < W - 1; ++x)
+        edge(row + static_cast<std::size_t>(x), true, true, true, true);
+    edge(row + static_cast<std::size_t>(W - 1), true, false, true, true);
 }
 
-/// d[i] = d[i] op k za cijeli niz (kiša: +, isparavanje: *).
-template <class Op>
-inline void forEachCell(float* d, std::size_t n, Op&& op)
+/// Bez susjeda: `vec(i)` za 8 ćelija, `one(i)` za ostatak, za ćelije [i0, i1).
+template <class Vec, class One>
+inline void walkRange(std::size_t i0, std::size_t i1, Vec&& vec, One&& one)
 {
-    std::size_t i = 0;
-    for (; i + kLanes <= n; i += kLanes)
-        store(d + i, op(load(d + i)));
-    for (; i < n; ++i)
-        _mm_store_ss(d + i, _mm256_castps256_ps128(op(_mm256_castps128_ps256(_mm_load_ss(d + i)))));
+    std::size_t i = i0;
+    for (; i + kLanes <= i1; i += kLanes)
+        vec(i);
+    for (; i < i1; ++i)
+        one(i);
 }
 
-} // namespace
+// ── Faza 2: fluks ───────────────────────────────────────────────────────────
 
-void addWater(Grid& g, const Params& p, std::span<const WaterSource> sources)
+void fluxRow(const StepCtx& c, int y)
 {
-    if (p.rainRate != 0.0f) {
-        const __m256 add = set1(p.dt * p.rainRate);
-        forEachCell(g.d.data(), g.cellCount(), [&](__m256 d) { return _mm256_add_ps(d, add); });
-    }
-
-    // Izvori su mali krugovi: skalarno, kao u seq.
-    for (const WaterSource& src : sources) {
-        const float add = p.dt * src.rate;
-        const float r2  = src.radius * src.radius;
-        const int   r   = static_cast<int>(src.radius) + 1;
-        const int   x0  = std::max(0, src.x - r);
-        const int   x1  = std::min(g.width - 1, src.x + r);
-        const int   y0  = std::max(0, src.y - r);
-        const int   y1  = std::min(g.height - 1, src.y + r);
-        for (int y = y0; y <= y1; ++y) {
-            for (int x = x0; x <= x1; ++x) {
-                const float dx = static_cast<float>(x - src.x);
-                const float dy = static_cast<float>(y - src.y);
-                if (dx * dx + dy * dy <= r2)
-                    g.d[g.idx(x, y)] += add;
-            }
-        }
-    }
-}
-
-void computeFlux(Grid& g, const Params& p)
-{
-    cell::FluxConsts c;
-    c.W        = g.width;
-    c.H        = g.height;
-    c.k        = p.dt * p.pipeArea * p.gravity / g.cellSize;
-    c.keep     = std::max(0.0f, 1.0f - p.fluxDamping * p.dt);
-    c.cellArea = g.cellSize * g.cellSize;
-    c.dt       = p.dt;
-
-    const float*      b  = g.b.data();
-    const float*      d  = g.d.data();
-    float*            fL = g.fL.data();
-    float*            fR = g.fR.data();
-    float*            fT = g.fT.data();
-    float*            fB = g.fB.data();
-    const std::size_t w  = static_cast<std::size_t>(c.W);
+    const cell::FluxConsts& fc = c.flux;
+    const std::size_t       w  = static_cast<std::size_t>(c.W);
 
     const __m256 zero     = _mm256_setzero_ps();
     const __m256 one      = set1(1.0f);
-    const __m256 k        = set1(c.k);
-    const __m256 keep     = set1(c.keep);
-    const __m256 cellArea = set1(c.cellArea);
-    const __m256 dt       = set1(c.dt);
+    const __m256 k        = set1(fc.k);
+    const __m256 keep     = set1(fc.keep);
+    const __m256 cellArea = set1(fc.cellArea);
+    const __m256 dt       = set1(fc.dt);
 
     // pipe::newFlux: max(0, (a < 0 ? f*keep : f) + a)
     auto newFlux = [&](__m256 old, __m256 accel) {
@@ -146,87 +107,128 @@ void computeFlux(Grid& g, const Params& p)
         return stdMax(zero, _mm256_add_ps(kept, accel));
     };
 
-    forEachRow(
-        c.W, c.H,
-        [&](std::size_t i, bool l, bool r, bool t, bool bb) {
-            cell::flux(c, b, d, fL, fR, fT, fB, i, l, r, t, bb);
+    walkRow(
+        c.W, c.H, y,
+        [&](std::size_t i, bool l, bool r, bool t, bool b) {
+            cell::flux(fc, c.b, c.d, c.fL, c.fR, c.fT, c.fB, i, l, r, t, b);
         },
         [&](std::size_t i) {
-            const __m256 di = load(d + i);
-            const __m256 h  = _mm256_add_ps(load(b + i), di);
+            const __m256 di = load(c.d + i);
+            const __m256 h  = _mm256_add_ps(load(c.b + i), di);
             auto accel = [&](std::size_t j) {
-                return _mm256_mul_ps(k, _mm256_sub_ps(h, _mm256_add_ps(load(b + j), load(d + j))));
+                return _mm256_mul_ps(k, _mm256_sub_ps(h, _mm256_add_ps(load(c.b + j), load(c.d + j))));
             };
-            const __m256 l_ = newFlux(load(fL + i), accel(i - 1));
-            const __m256 r_ = newFlux(load(fR + i), accel(i + 1));
-            const __m256 t_ = newFlux(load(fT + i), accel(i - w));
-            const __m256 b_ = newFlux(load(fB + i), accel(i + w));
+            const __m256 l_ = newFlux(load(c.fL + i), accel(i - 1));
+            const __m256 r_ = newFlux(load(c.fR + i), accel(i + 1));
+            const __m256 t_ = newFlux(load(c.fT + i), accel(i - w));
+            const __m256 b_ = newFlux(load(c.fB + i), accel(i + w));
 
             const __m256 sum  = _mm256_add_ps(_mm256_add_ps(_mm256_add_ps(l_, r_), t_), b_);
             const __m256 kRaw = stdMin(one, _mm256_div_ps(_mm256_mul_ps(di, cellArea),
                                                           _mm256_mul_ps(sum, dt)));
             const __m256 K    = select(gt(sum, zero), kRaw, one);
-            store(fL + i, _mm256_mul_ps(l_, K));
-            store(fR + i, _mm256_mul_ps(r_, K));
-            store(fT + i, _mm256_mul_ps(t_, K));
-            store(fB + i, _mm256_mul_ps(b_, K));
+            store(c.fL + i, _mm256_mul_ps(l_, K));
+            store(c.fR + i, _mm256_mul_ps(r_, K));
+            store(c.fT + i, _mm256_mul_ps(t_, K));
+            store(c.fB + i, _mm256_mul_ps(b_, K));
         });
 }
 
-void updateWaterAndVelocity(Grid& g, const Params& p)
-{
-    cell::WaterConsts c;
-    c.W           = g.width;
-    c.H           = g.height;
-    c.l           = g.cellSize;
-    c.invCellArea = 1.0f / (g.cellSize * g.cellSize);
-    c.dt          = p.dt;
-    c.minDepth    = p.minDepthForVelocity;
-    c.froude      = p.maxFroude;
-    c.gravity     = p.gravity;
+// ── Faza 5: konzervativni transport ─────────────────────────────────────────
 
-    const float*      fL = g.fL.data();
-    const float*      fR = g.fR.data();
-    const float*      fT = g.fT.data();
-    const float*      fB = g.fB.data();
-    float*            d  = g.d.data();
-    float*            u  = g.u.data();
-    float*            v  = g.v.data();
-    const std::size_t w  = static_cast<std::size_t>(c.W);
+inline __m256 outSum(const StepCtx& c, std::size_t i)
+{
+    return _mm256_add_ps(_mm256_add_ps(_mm256_add_ps(load(c.fL + i), load(c.fR + i)), load(c.fT + i)),
+                         load(c.fB + i));
+}
+
+/// Prolaz 1: r = outVol > prag ? dt / max(d*l², outVol) : 0 (samo vlastita ćelija).
+void rateRow(const StepCtx& c, int y)
+{
+    const __m256      dt       = set1(c.transport.dt);
+    const __m256      cellArea = set1(c.transport.cellArea);
+    const __m256      minOut   = set1(cell::kMinOutVolume);
+    const std::size_t row      = static_cast<std::size_t>(y) * static_cast<std::size_t>(c.W);
+
+    walkRange(
+        row, row + static_cast<std::size_t>(c.W),
+        [&](std::size_t i) {
+            const __m256 outVol = _mm256_mul_ps(outSum(c, i), dt);
+            const __m256 q = _mm256_div_ps(dt, stdMax(_mm256_mul_ps(load(c.d + i), cellArea), outVol));
+            store(c.rate + i, _mm256_and_ps(gt(outVol, minOut), q));
+        },
+        [&](std::size_t i) {
+            cell::transportRate(c.transport, c.d, c.fL, c.fR, c.fT, c.fB, c.rate, i);
+        });
+}
+
+/// Prolaz 2: gather od 4 susjeda, redom L, R, T, B kao u seq; novi s u sn.
+void gatherRow(const StepCtx& c, int y)
+{
+    const std::size_t w    = static_cast<std::size_t>(c.W);
+    const __m256      zero = _mm256_setzero_ps();
+    const __m256      one  = set1(1.0f);
+
+    walkRow(
+        c.W, c.H, y,
+        [&](std::size_t j, bool l, bool r, bool t, bool b) {
+            cell::transportGather(c.transport, c.s, c.fL, c.fR, c.fT, c.fB, c.rate, c.sn, j, l, r,
+                                  t, b);
+        },
+        [&](std::size_t j) {
+            auto from = [&](std::size_t k, const float* f) {
+                return _mm256_mul_ps(_mm256_mul_ps(load(c.s + k), load(f + k)), load(c.rate + k));
+            };
+            __m256 value = _mm256_mul_ps(load(c.s + j),
+                                         stdMax(zero, _mm256_sub_ps(one, _mm256_mul_ps(outSum(c, j), load(c.rate + j)))));
+            value = _mm256_add_ps(value, from(j - 1, c.fR));
+            value = _mm256_add_ps(value, from(j + 1, c.fL));
+            value = _mm256_add_ps(value, from(j - w, c.fB));
+            value = _mm256_add_ps(value, from(j + w, c.fT));
+            store(c.sn + j, value);
+        });
+}
+
+// ── Faza 3: voda i brzina ───────────────────────────────────────────────────
+
+void waterRow(const StepCtx& c, int y)
+{
+    const cell::WaterConsts& wc = c.water;
+    const std::size_t        w  = static_cast<std::size_t>(c.W);
 
     const __m256 zero        = _mm256_setzero_ps();
     const __m256 half        = set1(0.5f);
     const __m256 one         = set1(1.0f);
-    const __m256 l           = set1(c.l);
-    const __m256 invCellArea = set1(c.invCellArea);
-    const __m256 dt          = set1(c.dt);
-    const __m256 minDepth    = set1(c.minDepth);
-    const __m256 froude      = set1(c.froude);
-    const __m256 gravity     = set1(c.gravity);
-    const bool   limitSpeed  = c.froude > 0.0f;
+    const __m256 l           = set1(wc.l);
+    const __m256 invCellArea = set1(wc.invCellArea);
+    const __m256 dt          = set1(wc.dt);
+    const __m256 minDepth    = set1(wc.minDepth);
+    const __m256 froude      = set1(wc.froude);
+    const __m256 gravity     = set1(wc.gravity);
+    const bool   limitSpeed  = wc.froude > 0.0f;
 
-    forEachRow(
-        c.W, c.H,
+    walkRow(
+        c.W, c.H, y,
         [&](std::size_t i, bool hl, bool hr, bool ht, bool hb) {
-            cell::water(c, fL, fR, fT, fB, d, u, v, i, hl, hr, ht, hb);
+            cell::water(wc, c.fL, c.fR, c.fT, c.fB, c.d, c.u, c.v, i, hl, hr, ht, hb);
         },
         [&](std::size_t i) {
-            const __m256 inL = load(fR + i - 1);
-            const __m256 inR = load(fL + i + 1);
-            const __m256 inT = load(fB + i - w);
-            const __m256 inB = load(fT + i + w);
-            const __m256 oL  = load(fL + i);
-            const __m256 oR  = load(fR + i);
-            const __m256 oT  = load(fT + i);
-            const __m256 oB  = load(fB + i);
+            const __m256 inL = load(c.fR + i - 1);
+            const __m256 inR = load(c.fL + i + 1);
+            const __m256 inT = load(c.fB + i - w);
+            const __m256 inB = load(c.fT + i + w);
+            const __m256 oL  = load(c.fL + i);
+            const __m256 oR  = load(c.fR + i);
+            const __m256 oT  = load(c.fT + i);
+            const __m256 oB  = load(c.fB + i);
 
             const __m256 inflow  = _mm256_add_ps(_mm256_add_ps(_mm256_add_ps(inL, inR), inT), inB);
             const __m256 outflow = _mm256_add_ps(_mm256_add_ps(_mm256_add_ps(oL, oR), oT), oB);
 
-            const __m256 d1 = load(d + i);
+            const __m256 d1 = load(c.d + i);
             const __m256 d2 = stdMax(zero, _mm256_add_ps(d1, _mm256_mul_ps(_mm256_mul_ps(dt, _mm256_sub_ps(inflow, outflow)),
                                                                            invCellArea)));
-            store(d + i, d2);
+            store(c.d + i, d2);
 
             // 0.5 * (inL - fL + fR - inR), s lijeva na desno
             const __m256 dWX  = _mm256_mul_ps(half, _mm256_sub_ps(_mm256_add_ps(_mm256_sub_ps(inL, oL), oR), inR));
@@ -246,58 +248,54 @@ void updateWaterAndVelocity(Grid& g, const Params& p)
                 ui = select(limit, _mm256_mul_ps(ui, scale), ui);
                 vi = select(limit, _mm256_mul_ps(vi, scale), vi);
             }
-            store(u + i, ui);
-            store(v + i, vi);
+            store(c.u + i, ui);
+            store(c.v + i, vi);
         });
 }
 
-void erodeDeposit(Grid& g, const Params& p, Field& bNext)
-{
-    cell::ErodeConsts c;
-    c.W           = g.width;
-    c.H           = g.height;
-    c.ks          = std::min(1.0f, p.dissolvingRate * p.dt);
-    c.kd          = std::min(1.0f, p.depositionRate * p.dt);
-    c.minTilt     = p.minTilt;
-    c.capacity    = p.sedimentCapacity;
-    c.invMaxDepth = p.maxErosionDepth > 0.0f ? 1.0f / p.maxErosionDepth : 0.0f;
-    c.rockK       = std::clamp(p.rockErodibility, 0.0f, 1.0f);
-    c.invOneL     = 1.0f / (1.0f * g.cellSize);
-    c.invTwoL     = 1.0f / (2.0f * g.cellSize);
+// ── Faza 4: erozija i depozicija ────────────────────────────────────────────
 
-    const int         W  = c.W;
-    const int         H  = c.H;
-    const std::size_t w  = static_cast<std::size_t>(W);
-    const float*      b  = g.b.data();
-    const float*      d  = g.d.data();
-    const float*      u  = g.u.data();
-    const float*      v  = g.v.data();
-    float*            s  = g.s.data();
-    float*            r  = g.r.data();
-    float*            bn = bNext.data();
+/// Sediment se čita i piše u `s` (g.s ili, u spojenom koraku s transportom, sn).
+void erodeRow(const StepCtx& c, int y, float* s)
+{
+    const cell::ErodeConsts& e = c.erode;
+    const int                W = c.W;
+    const int                H = c.H;
+    const std::size_t        w = static_cast<std::size_t>(W);
+    const float*             b = c.b;
 
     auto invSpacing = [&](int lo, int hi) {
-        return hi - lo == 2 ? c.invTwoL : (hi > lo ? c.invOneL : 0.0f);
+        return hi - lo == 2 ? e.invTwoL : (hi > lo ? e.invOneL : 0.0f);
     };
-    auto scalarCell = [&](int x, int y) {
+    auto scalarCell = [&](int x) {
         const int   xl = x > 0 ? x - 1 : x;
         const int   xr = x < W - 1 ? x + 1 : x;
         const int   yu = y > 0 ? y - 1 : y;
         const int   yd = y < H - 1 ? y + 1 : y;
-        const float gx = (b[g.idx(xr, y)] - b[g.idx(xl, y)]) * invSpacing(xl, xr);
-        const float gy = (b[g.idx(x, yd)] - b[g.idx(x, yu)]) * invSpacing(yu, yd);
-        cell::erode(c, b, d, u, v, s, r, bn, g.idx(x, y), gx, gy);
+        const float gx = (b[static_cast<std::size_t>(y) * w + xr] - b[static_cast<std::size_t>(y) * w + xl]) *
+                         invSpacing(xl, xr);
+        const float gy = (b[static_cast<std::size_t>(yd) * w + x] - b[static_cast<std::size_t>(yu) * w + x]) *
+                         invSpacing(yu, yd);
+        cell::erode(e, b, c.d, c.u, c.v, s, c.r, c.bn, static_cast<std::size_t>(y) * w + x, gx, gy);
     };
 
+    if (y == 0 || y == H - 1 || W < 3) {
+        for (int x = 0; x < W; ++x)
+            scalarCell(x);
+        return;
+    }
+
     const __m256 one         = set1(1.0f);
-    const __m256 inv2        = set1(c.invTwoL);
-    const __m256 minTilt     = set1(c.minTilt);
-    const __m256 capacity    = set1(c.capacity);
-    const __m256 invMaxDepth = set1(c.invMaxDepth);
-    const __m256 ks          = set1(c.ks);
-    const __m256 kd          = set1(c.kd);
-    const __m256 rockK       = set1(c.rockK);
-    const bool   depthLimit  = c.invMaxDepth > 0.0f;
+    const __m256 inv2        = set1(e.invTwoL);
+    const __m256 minTilt     = set1(e.minTilt);
+    const __m256 capacity    = set1(e.capacity);
+    const __m256 invMaxDepth = set1(e.invMaxDepth);
+    const __m256 ks          = set1(e.ks);
+    const __m256 kd          = set1(e.kd);
+    const __m256 rockK       = set1(e.rockK);
+    const bool   depthLimit  = e.invMaxDepth > 0.0f;
+    float*       r           = c.r;
+    float*       bn          = c.bn;
 
     auto vec = [&](std::size_t i) {
         const __m256 bi = load(b + i);
@@ -306,10 +304,10 @@ void erodeDeposit(Grid& g, const Params& p, Field& bNext)
 
         const __m256 grad2 = _mm256_add_ps(_mm256_mul_ps(gx, gx), _mm256_mul_ps(gy, gy));
         const __m256 sinA  = stdMax(minTilt, _mm256_sqrt_ps(_mm256_div_ps(grad2, _mm256_add_ps(one, grad2))));
-        const __m256 ui    = load(u + i);
-        const __m256 vi    = load(v + i);
+        const __m256 ui    = load(c.u + i);
+        const __m256 vi    = load(c.v + i);
         const __m256 speed = _mm256_sqrt_ps(_mm256_add_ps(_mm256_mul_ps(ui, ui), _mm256_mul_ps(vi, vi)));
-        const __m256 lmax  = depthLimit ? stdMin(one, _mm256_mul_ps(load(d + i), invMaxDepth)) : one;
+        const __m256 lmax  = depthLimit ? stdMin(one, _mm256_mul_ps(load(c.d + i), invMaxDepth)) : one;
         const __m256 C     = _mm256_mul_ps(_mm256_mul_ps(_mm256_mul_ps(capacity, sinA), speed), lmax);
 
         const __m256 si = load(s + i);
@@ -336,22 +334,122 @@ void erodeDeposit(Grid& g, const Params& p, Field& bNext)
         store(r + i, select(erodes, rErode, ri));
     };
 
-    for (int y = 0; y < H; ++y) {
-        if (y == 0 || y == H - 1 || W < 3) {
-            for (int x = 0; x < W; ++x)
-                scalarCell(x, y);
-            continue;
-        }
-        const std::size_t row = static_cast<std::size_t>(y) * w;
-        scalarCell(0, y);
-        int x = 1;
-        for (; x + kLanes <= W - 1; x += kLanes)
-            vec(row + static_cast<std::size_t>(x));
-        for (; x < W - 1; ++x)
-            scalarCell(x, y); // unutrašnjost: ista centralna razlika kao vec
-        scalarCell(W - 1, y);
-    }
+    const std::size_t row = static_cast<std::size_t>(y) * w;
+    scalarCell(0);
+    int x = 1;
+    for (; x + kLanes <= W - 1; x += kLanes)
+        vec(row + static_cast<std::size_t>(x));
+    for (; x < W - 1; ++x)
+        scalarCell(x); // unutrašnjost: ista centralna razlika kao vec
+    scalarCell(W - 1);
+}
 
+// ── Faza 1 i 6: kiša i isparavanje (bez susjeda) ────────────────────────────
+
+void scaleRange(float* d, std::size_t i0, std::size_t i1, float factor)
+{
+    const __m256 f = set1(factor);
+    walkRange(
+        i0, i1, [&](std::size_t i) { store(d + i, _mm256_mul_ps(load(d + i), f)); },
+        [&](std::size_t i) { d[i] *= factor; });
+}
+
+void addRange(float* d, std::size_t i0, std::size_t i1, float add)
+{
+    const __m256 a = set1(add);
+    walkRange(
+        i0, i1, [&](std::size_t i) { store(d + i, _mm256_add_ps(load(d + i), a)); },
+        [&](std::size_t i) { d[i] += add; });
+}
+
+void evaporateRow(const StepCtx& c, int y)
+{
+    const std::size_t row = static_cast<std::size_t>(y) * static_cast<std::size_t>(c.W);
+    scaleRange(c.d, row, row + static_cast<std::size_t>(c.W), c.evapFactor);
+}
+
+// ── Redovi za omp::stepFusedRows ────────────────────────────────────────────
+
+void fluxRateRow(const StepCtx& c, int y)
+{
+    fluxRow(c, y);
+    if (c.fluxTransport)
+        rateRow(c, y);
+}
+
+void combinedRow(const StepCtx& c, int y)
+{
+    if (c.fluxTransport)
+        gatherRow(c, y);
+    waterRow(c, y);
+    if (c.erosion)
+        erodeRow(c, y, c.fluxTransport ? c.sn : c.s);
+    if (c.evaporate)
+        evaporateRow(c, y);
+}
+
+constexpr rows::RowKernels kRows{&fluxRateRow, &combinedRow};
+
+StepCtx ctxFor(Grid& g, const Params& p, Field* bNext = nullptr, Field* sNext = nullptr,
+               Field* rate = nullptr)
+{
+    return rows::makeStepCtx(g, p, bNext ? bNext->data() : nullptr, sNext ? sNext->data() : nullptr,
+                             rate ? rate->data() : nullptr);
+}
+
+} // namespace
+
+const rows::RowKernels& rowKernels()
+{
+    return kRows;
+}
+
+// ── Kerneli s potpisom kao seq ──────────────────────────────────────────────
+
+void addWater(Grid& g, const Params& p, std::span<const WaterSource> sources)
+{
+    if (p.rainRate != 0.0f)
+        addRange(g.d.data(), 0, g.cellCount(), p.dt * p.rainRate);
+
+    // Izvori su mali krugovi: skalarno, kao u seq.
+    for (const WaterSource& src : sources) {
+        const float add = p.dt * src.rate;
+        const float r2  = src.radius * src.radius;
+        const int   r   = static_cast<int>(src.radius) + 1;
+        const int   x0  = std::max(0, src.x - r);
+        const int   x1  = std::min(g.width - 1, src.x + r);
+        const int   y0  = std::max(0, src.y - r);
+        const int   y1  = std::min(g.height - 1, src.y + r);
+        for (int y = y0; y <= y1; ++y) {
+            for (int x = x0; x <= x1; ++x) {
+                const float dx = static_cast<float>(x - src.x);
+                const float dy = static_cast<float>(y - src.y);
+                if (dx * dx + dy * dy <= r2)
+                    g.d[g.idx(x, y)] += add;
+            }
+        }
+    }
+}
+
+void computeFlux(Grid& g, const Params& p)
+{
+    const StepCtx c = ctxFor(g, p);
+    for (int y = 0; y < c.H; ++y)
+        fluxRow(c, y);
+}
+
+void updateWaterAndVelocity(Grid& g, const Params& p)
+{
+    const StepCtx c = ctxFor(g, p);
+    for (int y = 0; y < c.H; ++y)
+        waterRow(c, y);
+}
+
+void erodeDeposit(Grid& g, const Params& p, Field& bNext)
+{
+    const StepCtx c = ctxFor(g, p, &bNext);
+    for (int y = 0; y < c.H; ++y)
+        erodeRow(c, y, c.s);
     std::swap(g.b, bNext);
 }
 
@@ -360,65 +458,13 @@ void advectSediment(Grid& g, const Params& p, Field& sNext)
     seq::advectSediment(g, p, sNext);
 }
 
-void transportSedimentFlux(Grid& g, const Params& p, Field& sNext, Field& rateField)
+void transportSedimentFlux(Grid& g, const Params& p, Field& sNext, Field& rate)
 {
-    cell::TransportConsts c;
-    c.W        = g.width;
-    c.H        = g.height;
-    c.cellArea = g.cellSize * g.cellSize;
-    c.dt       = p.dt;
-
-    const float*      d    = g.d.data(); // d1: voda prije ažuriranja
-    const float*      s    = g.s.data();
-    const float*      fL   = g.fL.data();
-    const float*      fR   = g.fR.data();
-    const float*      fT   = g.fT.data();
-    const float*      fB   = g.fB.data();
-    float*            rate = rateField.data();
-    float*            sn   = sNext.data();
-    const std::size_t n    = g.cellCount();
-    const std::size_t w    = static_cast<std::size_t>(c.W);
-
-    const __m256 zero     = _mm256_setzero_ps();
-    const __m256 one      = set1(1.0f);
-    const __m256 dt       = set1(c.dt);
-    const __m256 cellArea = set1(c.cellArea);
-    const __m256 minOut   = set1(cell::kMinOutVolume);
-
-    auto outSum = [&](std::size_t i) {
-        return _mm256_add_ps(_mm256_add_ps(_mm256_add_ps(load(fL + i), load(fR + i)), load(fT + i)),
-                             load(fB + i));
-    };
-
-    // Prolaz 1: r = outVol > prag ? dt / max(d*l², outVol) : 0
-    std::size_t i = 0;
-    for (; i + kLanes <= n; i += kLanes) {
-        const __m256 outVol = _mm256_mul_ps(outSum(i), dt);
-        const __m256 q = _mm256_div_ps(dt, stdMax(_mm256_mul_ps(load(d + i), cellArea), outVol));
-        store(rate + i, _mm256_and_ps(gt(outVol, minOut), q));
-    }
-    for (; i < n; ++i)
-        cell::transportRate(c, d, fL, fR, fT, fB, rate, i);
-
-    // Prolaz 2: gather od 4 susjeda, redom L, R, T, B kao u seq.
-    forEachRow(
-        c.W, c.H,
-        [&](std::size_t j, bool l, bool r, bool t, bool bb) {
-            cell::transportGather(c, s, fL, fR, fT, fB, rate, sn, j, l, r, t, bb);
-        },
-        [&](std::size_t j) {
-            auto from = [&](std::size_t k, const float* f) {
-                return _mm256_mul_ps(_mm256_mul_ps(load(s + k), load(f + k)), load(rate + k));
-            };
-            __m256 value = _mm256_mul_ps(load(s + j),
-                                         stdMax(zero, _mm256_sub_ps(one, _mm256_mul_ps(outSum(j), load(rate + j)))));
-            value = _mm256_add_ps(value, from(j - 1, fR));
-            value = _mm256_add_ps(value, from(j + 1, fL));
-            value = _mm256_add_ps(value, from(j - w, fB));
-            value = _mm256_add_ps(value, from(j + w, fT));
-            store(sn + j, value);
-        });
-
+    const StepCtx c = ctxFor(g, p, nullptr, &sNext, &rate);
+    for (int y = 0; y < c.H; ++y)
+        rateRow(c, y);
+    for (int y = 0; y < c.H; ++y)
+        gatherRow(c, y);
     std::swap(g.s, sNext);
 }
 
@@ -426,8 +472,7 @@ void evaporate(Grid& g, const Params& p)
 {
     if (p.evaporationRate == 0.0f)
         return;
-    const __m256 factor = set1(std::max(0.0f, 1.0f - p.evaporationRate * p.dt));
-    forEachCell(g.d.data(), g.cellCount(), [&](__m256 d) { return _mm256_mul_ps(d, factor); });
+    scaleRange(g.d.data(), 0, g.cellCount(), std::max(0.0f, 1.0f - p.evaporationRate * p.dt));
 }
 
 void thermalErosion(Grid& g, const Params& p, Field& bNext, Field& factor)

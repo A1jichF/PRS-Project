@@ -59,9 +59,12 @@ void printUsage()
         "  --steps N           broj koraka (zadano 0: samo početno stanje)\n"
         "  --dt T              vremenski korak (zadano 0.02)\n"
         "  --backend B         seq (zadano, referentna), omp (OpenMP, kernel po\n"
-        "                      kernel) ili omp-fused (OpenMP, spojene faze)\n"
-        "  --threads N         broj niti za omp (zadano OMP_NUM_THREADS ili svi\n"
-        "                      logički procesori); bez --backend uključuje omp\n"
+        "                      kernel), omp-fused (OpenMP, spojene faze), simd\n"
+        "                      (#pragma omp simd), avx2 (AVX2 intrinsics),\n"
+        "                      omp-fused-simd ili omp-fused-avx2 (niti + SIMD);\n"
+        "                      bez AVX2 procesora avx2 -> simd -> seq\n"
+        "  --threads N         broj niti za OpenMP backende (zadano OMP_NUM_THREADS\n"
+        "                      ili svi logički procesori); bez --backend uključuje omp\n"
         "  --schedule S        raspodjela redova: static (zadano), dynamic[,N],\n"
         "                      guided[,N]\n"
         "  --rain R            kiša: visina vode po ćeliji u sekundi (zadano 0)\n"
@@ -190,12 +193,7 @@ int main(int argc, char** argv)
             else if (arg == "--steps")           { steps = std::stoi(next()); }
             else if (arg == "--dt")              { params.dt = std::stof(next()); }
             else if (arg == "--backend") {
-                const std::string_view b = next();
-                if (b == "seq")            backend = Backend::Seq;
-                else if (b == "omp")       backend = Backend::Omp;
-                else if (b == "omp-fused") backend = Backend::OmpFused;
-                else throw std::invalid_argument("nepoznat backend: " + std::string(b) +
-                                                 " (seq, omp ili omp-fused)");
+                backend      = parseBackend(next());
                 backendGiven = true;
             }
             else if (arg == "--schedule")        { schedule = parallel::parseSchedule(next()); }
@@ -305,18 +303,31 @@ int main(int argc, char** argv)
             sim.addSource(s);
         if (threads > 0 && !backendGiven)
             backend = Backend::Omp;
-        if (backend != Backend::Seq && !parallel::openmpEnabled())
-            throw std::runtime_error("--backend omp: program je preveden bez OpenMP-a");
+        if (backendUsesThreads(backend) && !parallel::openmpEnabled())
+            throw std::runtime_error(std::string("--backend ") + backendName(backend) +
+                                     ": program je preveden bez OpenMP-a");
         sim.setBackend(backend);
         sim.setThreads(threads);
         sim.setSchedule(schedule);
-        // seq, omp8, ompf8, ompf8-dyn64, ... (raspodjela samo ako nije static)
+        // Ono što se stvarno izvršava (npr. avx2 na procesoru bez AVX2 -> simd).
+        const Backend running = sim.effectiveBackend();
+        if (running != backend)
+            std::printf("Napomena:       %s nije dostupan (procesor ili build bez AVX2), koristi se %s\n",
+                        backendName(backend), backendName(running));
+        // seq, simd, avx2, omp8, ompf8, ompfsimd8, ompfavx8, ompf8-dyn64, ...
+        // (raspodjela samo ako nije static)
         if (csvTag.empty()) {
-            if (backend == Backend::Seq) {
-                csvTag = "seq";
-            } else {
-                csvTag = (backend == Backend::OmpFused ? "ompf" : "omp") +
-                         std::to_string(sim.effectiveThreads());
+            switch (running) {
+            case Backend::Seq:          csvTag = "seq"; break;
+            case Backend::Simd:         csvTag = "simd"; break;
+            case Backend::Avx2:         csvTag = "avx2"; break;
+            case Backend::Omp:          csvTag = "omp"; break;
+            case Backend::OmpFused:     csvTag = "ompf"; break;
+            case Backend::OmpFusedSimd: csvTag = "ompfsimd"; break;
+            case Backend::OmpFusedAvx2: csvTag = "ompfavx"; break;
+            }
+            if (backendUsesThreads(running)) {
+                csvTag += std::to_string(sim.effectiveThreads());
                 if (!(schedule == parallel::Schedule{}))
                     csvTag += "-" + parallel::scheduleTag(schedule);
             }
@@ -325,11 +336,11 @@ int main(int argc, char** argv)
         std::printf("Mreža:          %d x %d (%zu ćelija), cellSize = %.3f\n",
                     sim.grid().width, sim.grid().height, sim.grid().cellCount(), sim.grid().cellSize);
         std::printf("Koraci:         %d x dt = %.4f s\n", steps, static_cast<double>(params.dt));
-        if (backend == Backend::Seq)
-            std::printf("Backend:        seq (1 nit)\n");
+        if (!backendUsesThreads(running))
+            std::printf("Backend:        %s (1 nit)\n", backendName(running));
         else
             std::printf("Backend:        %s, %d niti, schedule %s (OpenMP %d, %d logičkih procesora)\n",
-                        backend == Backend::OmpFused ? "omp-fused" : "omp", sim.effectiveThreads(),
+                        backendName(running), sim.effectiveThreads(),
                         parallel::scheduleTag(schedule).c_str(), parallel::openmpVersion(),
                         parallel::numProcs());
         std::printf("SIMD:           procesor %s AVX2, biblioteka %s AVX2 kernele\n",
@@ -372,7 +383,9 @@ int main(int argc, char** argv)
             std::printf("  transport sed. %.4f ms/korak (%s)\n", t.advect / static_cast<double>(t.steps),
                         params.sedimentTransport == SedimentTransport::Flux ? "flux" : "semi-Lagrangian");
             std::printf("  isparavanje    %.4f ms/korak\n", t.evaporate / static_cast<double>(t.steps));
-            if (params.thermalEnabled && backend == Backend::OmpFused)
+            const bool fused = running == Backend::OmpFused || running == Backend::OmpFusedSimd ||
+                               running == Backend::OmpFusedAvx2;
+            if (params.thermalEnabled && fused)
                 std::printf("  termalna eroz. uračunata u 'voda + brzina' (spojeni korak, talus %.1f°)\n",
                             static_cast<double>(params.talusAngleDeg));
             else if (params.thermalEnabled)

@@ -1,5 +1,6 @@
-// SIMD: provjera AVX2 podrške i da SIMD kerneli (erosion::simd i erosion::avx2)
-// daju BIT-IDENTIČAN rezultat kao erosion::seq.
+// SIMD: provjera AVX2 podrške i da SIMD kerneli (erosion::simd i erosion::avx2),
+// sami i spojeni s OpenMP nitima (omp::stepFusedSimd), daju BIT-IDENTIČAN
+// rezultat kao erosion::seq.
 //
 // Širine su namjerno i one koje nisu djeljive s 8 (ostatak reda poslije
 // zadnjeg punog vektora) i one od 1, 2, 3 ćelije (cijeli red je rub), te
@@ -12,11 +13,14 @@
 #include "erosion/Cpu.h"
 #include "erosion/Grid.h"
 #include "erosion/Kernels.h"
+#include "erosion/Parallel.h"
 #include "erosion/Params.h"
+#include "erosion/Simulation.h"
 #include "erosion/TerrainGen.h"
 
 #include <cstdio>
 #include <cstring>
+#include <stdexcept>
 #include <vector>
 
 using namespace erosion;
@@ -36,16 +40,21 @@ TEST(simd_avx2_detekcija)
 
 namespace {
 
-enum class Impl { Seq, Simd, Avx2 };
+enum class Impl { Seq, Simd, Avx2, FusedSimd, FusedAvx2 };
 
 const char* implName(Impl impl)
 {
     switch (impl) {
-    case Impl::Simd: return "simd";
-    case Impl::Avx2: return "avx2";
-    default:         return "seq";
+    case Impl::Simd:      return "simd";
+    case Impl::Avx2:      return "avx2";
+    case Impl::FusedSimd: return "omp-fused-simd";
+    case Impl::FusedAvx2: return "omp-fused-avx2";
+    default:              return "seq";
     }
 }
+
+/// Broj niti trenutne provjere, samo za poruku o razlici.
+int gThreads = 1;
 
 /// Jedan korak istim redoslijedom kao Simulation::step.
 void stepWith(Impl impl, Grid& g, const Params& p, const std::vector<WaterSource>& sources,
@@ -54,7 +63,13 @@ void stepWith(Impl impl, Grid& g, const Params& p, const std::vector<WaterSource
     const bool flux = p.erosionEnabled && p.sedimentTransport == SedimentTransport::Flux;
     const bool sl   = p.erosionEnabled && p.sedimentTransport == SedimentTransport::SemiLagrangian;
 
-    if (impl == Impl::Seq) {
+    if (impl == Impl::FusedSimd || impl == Impl::FusedAvx2) {
+        omp::FusedTimes t;
+        const bool simdUsed = omp::stepFusedSimd(
+            g, p, sources, bScratch, sScratch, rateScratch,
+            impl == Impl::FusedAvx2 ? omp::RowSimd::Avx2 : omp::RowSimd::OmpSimd, t);
+        CHECK(simdUsed); // test zove samo dostupne varijante
+    } else if (impl == Impl::Seq) {
         seq::addWater(g, p, sources);
         seq::computeFlux(g, p);
         if (flux) seq::transportSedimentFlux(g, p, sScratch, rateScratch);
@@ -151,8 +166,8 @@ bool sameBits(const char* field, const Field& a, const Field& b, const Case& c, 
         return true;
     for (std::size_t i = 0; i < a.size() && i < b.size(); ++i) {
         if (std::memcmp(&a[i], &b[i], sizeof(float)) != 0) {
-            std::fprintf(stderr, "  %s, %dx%d: polje %s se razlikuje u ćeliji %zu (x=%zu, y=%zu): %.9g vs %.9g\n",
-                         implName(impl), c.width, c.height, field, i, i % static_cast<std::size_t>(c.width),
+            std::fprintf(stderr, "  %s, %d niti, %dx%d: polje %s se razlikuje u ćeliji %zu (x=%zu, y=%zu): %.9g vs %.9g\n",
+                         implName(impl), gThreads, c.width, c.height, field, i, i % static_cast<std::size_t>(c.width),
                          i / static_cast<std::size_t>(c.width), static_cast<double>(a[i]),
                          static_cast<double>(b[i]));
             break;
@@ -167,24 +182,44 @@ void checkCase(const Case& c, int steps)
 
     // AVX2 build na procesoru bez AVX2: SIMD kerneli se ne smiju pozvati.
     std::vector<Impl> impls;
-    if (cpu::simdKernelsUsable())
+    if (cpu::simdKernelsUsable()) {
         impls.push_back(Impl::Simd);
-    if (cpu::avx2Available())
+        impls.push_back(Impl::FusedSimd);
+    }
+    if (cpu::avx2Available()) {
         impls.push_back(Impl::Avx2);
+        impls.push_back(Impl::FusedAvx2);
+    }
 
     for (Impl impl : impls) {
-        const Grid g = run(impl, c, steps);
-        CHECK(sameBits("b", ref.b, g.b, c, impl));
-        CHECK(sameBits("d", ref.d, g.d, c, impl));
-        CHECK(sameBits("s", ref.s, g.s, c, impl));
-        CHECK(sameBits("r", ref.r, g.r, c, impl));
-        CHECK(sameBits("u", ref.u, g.u, c, impl));
-        CHECK(sameBits("v", ref.v, g.v, c, impl));
-        CHECK(sameBits("fL", ref.fL, g.fL, c, impl));
-        CHECK(sameBits("fR", ref.fR, g.fR, c, impl));
-        CHECK(sameBits("fT", ref.fT, g.fT, c, impl));
-        CHECK(sameBits("fB", ref.fB, g.fB, c, impl));
+        const bool fused = impl == Impl::FusedSimd || impl == Impl::FusedAvx2;
+        // Spojeni korak: različit broj niti (i više niti nego redova) i
+        // raspodjela ne smiju uticati na rezultat.
+        std::vector<int> threadCounts{1};
+        if (fused)
+            threadCounts = {1, 2, 3, 5, 12};
+        for (int threads : threadCounts) {
+            gThreads = threads;
+            parallel::setThreads(threads);
+            parallel::setSchedule(threads == 3 ? parallel::parseSchedule("guided,2")
+                                  : threads == 5 ? parallel::parseSchedule("dynamic,1")
+                                                 : parallel::Schedule{});
+            const Grid g = run(impl, c, steps);
+            CHECK(sameBits("b", ref.b, g.b, c, impl));
+            CHECK(sameBits("d", ref.d, g.d, c, impl));
+            CHECK(sameBits("s", ref.s, g.s, c, impl));
+            CHECK(sameBits("r", ref.r, g.r, c, impl));
+            CHECK(sameBits("u", ref.u, g.u, c, impl));
+            CHECK(sameBits("v", ref.v, g.v, c, impl));
+            CHECK(sameBits("fL", ref.fL, g.fL, c, impl));
+            CHECK(sameBits("fR", ref.fR, g.fR, c, impl));
+            CHECK(sameBits("fT", ref.fT, g.fT, c, impl));
+            CHECK(sameBits("fB", ref.fB, g.fB, c, impl));
+        }
     }
+    gThreads = 1;
+    parallel::setThreads(0);
+    parallel::setSchedule({});
 }
 
 } // namespace
@@ -232,4 +267,85 @@ TEST(simd_bit_identican_uske_mreze)
     checkCase({40, 1}, 40);
     checkCase({40, 2}, 40);
     checkCase({40, 3, SedimentTransport::Flux, true, true}, 40);
+}
+
+TEST(simd_nazivi_backenda)
+{
+    for (Backend b : {Backend::Seq, Backend::Omp, Backend::OmpFused, Backend::Simd, Backend::Avx2,
+                      Backend::OmpFusedSimd, Backend::OmpFusedAvx2})
+        CHECK(parseBackend(backendName(b)) == b);
+    bool threw = false;
+    try {
+        (void)parseBackend("avx512");
+    } catch (const std::invalid_argument&) {
+        threw = true;
+    }
+    CHECK(threw);
+
+    CHECK(!backendUsesThreads(Backend::Simd));
+    CHECK(!backendUsesThreads(Backend::Avx2));
+    CHECK(backendUsesThreads(Backend::OmpFusedAvx2));
+
+    // Pad na dostupnu varijantu.
+    if (cpu::avx2Available()) {
+        CHECK(availableBackend(Backend::Avx2) == Backend::Avx2);
+        CHECK(availableBackend(Backend::OmpFusedAvx2) == Backend::OmpFusedAvx2);
+    } else {
+        CHECK(availableBackend(Backend::Avx2) != Backend::Avx2);
+        CHECK(availableBackend(Backend::OmpFusedAvx2) != Backend::OmpFusedAvx2);
+    }
+    CHECK(availableBackend(Backend::Seq) == Backend::Seq);
+    CHECK(availableBackend(Backend::OmpFused) == Backend::OmpFused);
+}
+
+namespace {
+
+Simulation simForBackend(SedimentTransport transport, bool thermal)
+{
+    Grid g(77, 61, 2.0f); // neparne dimenzije, nisu višekratnik 8
+    generateFbmTerrain(g, FbmSettings{}, 80.0f);
+    setBedrockUniformSoil(g, 0.5f);
+    Params p;
+    p.rainRate          = 0.01f;
+    p.sedimentTransport = transport;
+    p.rockErodibility   = 0.05f;
+    p.thermalEnabled    = thermal;
+    p.fluxDamping       = thermal ? 1.0f : 0.0f;
+    p.maxFroude         = thermal ? 1.0f : 0.0f;
+    Simulation sim(std::move(g), p);
+    sim.addSource(WaterSource{30, 40, 4.0f, 2.0f});
+    return sim;
+}
+
+} // namespace
+
+TEST(simd_simulation_backendi_bit_identicni)
+{
+    // Kroz Simulation::step (kao CLI i DLL): svi SIMD backendi, sa i bez
+    // termalne erozije, flux i SL transport.
+    for (SedimentTransport t : {SedimentTransport::Flux, SedimentTransport::SemiLagrangian}) {
+        for (bool thermal : {false, true}) {
+            Simulation ref = simForBackend(t, thermal);
+            ref.run(120);
+            for (Backend b : {Backend::Simd, Backend::Avx2, Backend::OmpFusedSimd, Backend::OmpFusedAvx2}) {
+                Simulation sim = simForBackend(t, thermal);
+                sim.setBackend(b);
+                sim.setThreads(4);
+                sim.run(120);
+                const Case c{77, 61, t};
+                gThreads = sim.effectiveThreads();
+                const Impl impl = b == Backend::Simd ? Impl::Simd
+                                : b == Backend::Avx2 ? Impl::Avx2
+                                : b == Backend::OmpFusedSimd ? Impl::FusedSimd : Impl::FusedAvx2;
+                CHECK(sameBits("b", ref.grid().b, sim.grid().b, c, impl));
+                CHECK(sameBits("d", ref.grid().d, sim.grid().d, c, impl));
+                CHECK(sameBits("s", ref.grid().s, sim.grid().s, c, impl));
+                CHECK(sameBits("r", ref.grid().r, sim.grid().r, c, impl));
+                CHECK(sameBits("u", ref.grid().u, sim.grid().u, c, impl));
+                CHECK(sameBits("v", ref.grid().v, sim.grid().v, c, impl));
+            }
+        }
+    }
+    gThreads = 1;
+    parallel::setThreads(0);
 }

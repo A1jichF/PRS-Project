@@ -139,6 +139,20 @@ struct FusedTimes {
 void stepFused(Grid& g, const Params& p, std::span<const WaterSource> sources, Field& bNext,
                Field& sNext, Field& rate, FusedTimes& times);
 
+/// Koje SIMD funkcije obrađuju red u stepFusedSimd.
+enum class RowSimd {
+    OmpSimd, ///< erosion::simd (`#pragma omp simd`)
+    Avx2,    ///< erosion::avx2 (ručni intrinsics)
+};
+
+/// Kao stepFused (ista regija, isti prolazi i barijere), ali red mreže u
+/// prolazima B (fluks) i C (transport + voda + erozija + isparavanje)
+/// obrađuje SIMD kod: OpenMP niti × SIMD trake. Bit-identično sa seq.
+/// Ako izabrani SIMD nije dostupan na ovom procesoru, radi kao stepFused
+/// i vraća false (inače true).
+bool stepFusedSimd(Grid& g, const Params& p, std::span<const WaterSource> sources, Field& bNext,
+                   Field& sNext, Field& rate, RowSimd kind, FusedTimes& times);
+
 } // namespace omp
 
 /// SIMD verzija, varijanta A (src/KernelsSimd.cpp): `#pragma omp simd` na

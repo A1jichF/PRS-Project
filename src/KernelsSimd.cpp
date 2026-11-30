@@ -1,11 +1,15 @@
 // SIMD verzija kernela, varijanta A: `#pragma omp simd` (kompajler vektorizuje).
 //
-// Ista matematika kao seq (src/CellOps.h), jedna nit. Svaki red mreže ima:
+// Ista matematika kao seq (src/CellOps.h). Svaki red mreže ima:
 //   x = 0        skalarno (nema lijevog susjeda)
 //   x = 1..W-2   `#pragma omp simd`: svi susjedi postoje, nema grananja
 //   x = W-1      skalarno (nema desnog susjeda)
 // Prvi i zadnji red (nema gornjeg/donjeg susjeda) i mreže uže od 3 ćelije
 // idu skalarno cijeli.
+//
+// Kerneli su napisani po redovima (xxxRow), a ovdašnji kerneli s potpisom
+// kao seq samo prolaze kroz redove. Iste funkcije za red koristi i
+// omp::stepFusedRows preko rowKernels() (src/RowKernels.h).
 //
 // `#pragma omp simd` kompajleru kaže da iteracije ne zavise jedna od druge
 // (nema preklapanja pokazivača, ćelija piše samo svoje vrijednosti), pa ne
@@ -23,6 +27,7 @@
 #include "erosion/Kernels.h"
 #include "erosion/Params.h"
 #include "CellOps.h"
+#include "RowKernels.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -32,28 +37,173 @@ namespace erosion::simd {
 
 namespace {
 
-/// Prolaz kroz mrežu po redovima: rubne ćelije pozivaju `edge(i, hasL, hasR,
-/// hasT, hasB)`, unutrašnjost reda ide kroz `interiorRow(row, x0, x1)` koja
-/// sadrži `#pragma omp simd` petlju po x u [x0, x1).
-template <class Edge, class InteriorRow>
-inline void forEachRow(int W, int H, Edge&& edge, InteriorRow&& interiorRow)
+using rows::StepCtx;
+
+/// Red y: rubne ćelije kroz `edge(i, hasL, hasR, hasT, hasB)`, unutrašnjost
+/// kroz `interior(row, x0, x1)` (sadrži `#pragma omp simd` petlju po x).
+template <class Edge, class Interior>
+inline void walkRow(int W, int H, int y, Edge&& edge, Interior&& interior)
 {
-    for (int y = 0; y < H; ++y) {
-        const std::size_t row  = static_cast<std::size_t>(y) * static_cast<std::size_t>(W);
-        const bool        hasT = y > 0;
-        const bool        hasB = y < H - 1;
-        if (!hasT || !hasB || W < 3) {
-            for (int x = 0; x < W; ++x)
-                edge(row + static_cast<std::size_t>(x), x > 0, x < W - 1, hasT, hasB);
-            continue;
-        }
-        edge(row, false, true, true, true);
-        interiorRow(row, 1, W - 1);
-        edge(row + static_cast<std::size_t>(W - 1), true, false, true, true);
+    const std::size_t row  = static_cast<std::size_t>(y) * static_cast<std::size_t>(W);
+    const bool        hasT = y > 0;
+    const bool        hasB = y < H - 1;
+    if (!hasT || !hasB || W < 3) {
+        for (int x = 0; x < W; ++x)
+            edge(row + static_cast<std::size_t>(x), x > 0, x < W - 1, hasT, hasB);
+        return;
     }
+    edge(row, false, true, true, true);
+    interior(row, 1, W - 1);
+    edge(row + static_cast<std::size_t>(W - 1), true, false, true, true);
+}
+
+void fluxRow(const StepCtx& c, int y)
+{
+    walkRow(
+        c.W, c.H, y,
+        [&](std::size_t i, bool l, bool r, bool t, bool b) {
+            cell::flux(c.flux, c.b, c.d, c.fL, c.fR, c.fT, c.fB, i, l, r, t, b);
+        },
+        [&](std::size_t row, int x0, int x1) {
+#pragma omp simd
+            for (int x = x0; x < x1; ++x)
+                cell::flux(c.flux, c.b, c.d, c.fL, c.fR, c.fT, c.fB,
+                           row + static_cast<std::size_t>(x), true, true, true, true);
+        });
+}
+
+/// Transport, prolaz 1 (samo vlastita ćelija).
+void rateRow(const StepCtx& c, int y)
+{
+    const std::size_t row = static_cast<std::size_t>(y) * static_cast<std::size_t>(c.W);
+#pragma omp simd
+    for (int x = 0; x < c.W; ++x)
+        cell::transportRate(c.transport, c.d, c.fL, c.fR, c.fT, c.fB, c.rate,
+                            row + static_cast<std::size_t>(x));
+}
+
+/// Transport, prolaz 2: novi sediment u sn.
+void gatherRow(const StepCtx& c, int y)
+{
+    walkRow(
+        c.W, c.H, y,
+        [&](std::size_t i, bool l, bool r, bool t, bool b) {
+            cell::transportGather(c.transport, c.s, c.fL, c.fR, c.fT, c.fB, c.rate, c.sn, i, l, r,
+                                  t, b);
+        },
+        [&](std::size_t row, int x0, int x1) {
+#pragma omp simd
+            for (int x = x0; x < x1; ++x)
+                cell::transportGather(c.transport, c.s, c.fL, c.fR, c.fT, c.fB, c.rate, c.sn,
+                                      row + static_cast<std::size_t>(x), true, true, true, true);
+        });
+}
+
+void waterRow(const StepCtx& c, int y)
+{
+    walkRow(
+        c.W, c.H, y,
+        [&](std::size_t i, bool l, bool r, bool t, bool b) {
+            cell::water(c.water, c.fL, c.fR, c.fT, c.fB, c.d, c.u, c.v, i, l, r, t, b);
+        },
+        [&](std::size_t row, int x0, int x1) {
+#pragma omp simd
+            for (int x = x0; x < x1; ++x)
+                cell::water(c.water, c.fL, c.fR, c.fT, c.fB, c.d, c.u, c.v,
+                            row + static_cast<std::size_t>(x), true, true, true, true);
+        });
+}
+
+/// Erozija/depozicija reda y; sediment se čita i piše u `s` (g.s ili, u
+/// spojenom koraku s transportom, sn). Novi teren u c.bn.
+void erodeRow(const StepCtx& c, int y, float* s)
+{
+    const cell::ErodeConsts& e = c.erode;
+    const int                W = c.W;
+    const int                H = c.H;
+    const std::size_t        w = static_cast<std::size_t>(W);
+    const float*             b = c.b;
+
+    // Rub: jednostrana razlika (kao seq), centralna u unutrašnjosti.
+    auto invSpacing = [&](int lo, int hi) {
+        return hi - lo == 2 ? e.invTwoL : (hi > lo ? e.invOneL : 0.0f);
+    };
+    auto edge = [&](int x) {
+        const int   xl = x > 0 ? x - 1 : x;
+        const int   xr = x < W - 1 ? x + 1 : x;
+        const int   yu = y > 0 ? y - 1 : y;
+        const int   yd = y < H - 1 ? y + 1 : y;
+        const float gx = (b[static_cast<std::size_t>(y) * w + xr] - b[static_cast<std::size_t>(y) * w + xl]) *
+                         invSpacing(xl, xr);
+        const float gy = (b[static_cast<std::size_t>(yd) * w + x] - b[static_cast<std::size_t>(yu) * w + x]) *
+                         invSpacing(yu, yd);
+        cell::erode(e, b, c.d, c.u, c.v, s, c.r, c.bn, static_cast<std::size_t>(y) * w + x, gx, gy);
+    };
+
+    if (y == 0 || y == H - 1 || W < 3) {
+        for (int x = 0; x < W; ++x)
+            edge(x);
+        return;
+    }
+    const std::size_t row  = static_cast<std::size_t>(y) * w;
+    const float       inv2 = e.invTwoL;
+    edge(0);
+#pragma omp simd
+    for (int x = 1; x < W - 1; ++x) {
+        const std::size_t i  = row + static_cast<std::size_t>(x);
+        const float       gx = (b[i + 1] - b[i - 1]) * inv2;
+        const float       gy = (b[i + w] - b[i - w]) * inv2;
+        cell::erode(e, b, c.d, c.u, c.v, s, c.r, c.bn, i, gx, gy);
+    }
+    edge(W - 1);
+}
+
+void evaporateRow(const StepCtx& c, int y)
+{
+    float*      d      = c.d + static_cast<std::size_t>(y) * static_cast<std::size_t>(c.W);
+    const float factor = c.evapFactor;
+#pragma omp simd
+    for (int x = 0; x < c.W; ++x)
+        d[x] *= factor;
+}
+
+// ── Redovi za omp::stepFusedRows ────────────────────────────────────────────
+
+void fluxRateRow(const StepCtx& c, int y)
+{
+    fluxRow(c, y);
+    if (c.fluxTransport)
+        rateRow(c, y);
+}
+
+void combinedRow(const StepCtx& c, int y)
+{
+    if (c.fluxTransport)
+        gatherRow(c, y);
+    waterRow(c, y);
+    if (c.erosion)
+        erodeRow(c, y, c.fluxTransport ? c.sn : c.s);
+    if (c.evaporate)
+        evaporateRow(c, y);
+}
+
+constexpr rows::RowKernels kRows{&fluxRateRow, &combinedRow};
+
+StepCtx ctxFor(Grid& g, const Params& p, Field* bNext = nullptr, Field* sNext = nullptr,
+               Field* rate = nullptr)
+{
+    return rows::makeStepCtx(g, p, bNext ? bNext->data() : nullptr, sNext ? sNext->data() : nullptr,
+                             rate ? rate->data() : nullptr);
 }
 
 } // namespace
+
+const rows::RowKernels& rowKernels()
+{
+    return kRows;
+}
+
+// ── Kerneli s potpisom kao seq ──────────────────────────────────────────────
 
 void addWater(Grid& g, const Params& p, std::span<const WaterSource> sources)
 {
@@ -88,125 +238,23 @@ void addWater(Grid& g, const Params& p, std::span<const WaterSource> sources)
 
 void computeFlux(Grid& g, const Params& p)
 {
-    cell::FluxConsts c;
-    c.W        = g.width;
-    c.H        = g.height;
-    c.k        = p.dt * p.pipeArea * p.gravity / g.cellSize;
-    c.keep     = std::max(0.0f, 1.0f - p.fluxDamping * p.dt);
-    c.cellArea = g.cellSize * g.cellSize;
-    c.dt       = p.dt;
-
-    const float* b  = g.b.data();
-    const float* d  = g.d.data();
-    float*       fL = g.fL.data();
-    float*       fR = g.fR.data();
-    float*       fT = g.fT.data();
-    float*       fB = g.fB.data();
-
-    forEachRow(
-        c.W, c.H,
-        [&](std::size_t i, bool l, bool r, bool t, bool bb) {
-            cell::flux(c, b, d, fL, fR, fT, fB, i, l, r, t, bb);
-        },
-        [&](std::size_t row, int x0, int x1) {
-#pragma omp simd
-            for (int x = x0; x < x1; ++x)
-                cell::flux(c, b, d, fL, fR, fT, fB, row + static_cast<std::size_t>(x), true, true,
-                           true, true);
-        });
+    const StepCtx c = ctxFor(g, p);
+    for (int y = 0; y < c.H; ++y)
+        fluxRow(c, y);
 }
 
 void updateWaterAndVelocity(Grid& g, const Params& p)
 {
-    cell::WaterConsts c;
-    c.W           = g.width;
-    c.H           = g.height;
-    c.l           = g.cellSize;
-    c.invCellArea = 1.0f / (g.cellSize * g.cellSize);
-    c.dt          = p.dt;
-    c.minDepth    = p.minDepthForVelocity;
-    c.froude      = p.maxFroude;
-    c.gravity     = p.gravity;
-
-    const float* fL = g.fL.data();
-    const float* fR = g.fR.data();
-    const float* fT = g.fT.data();
-    const float* fB = g.fB.data();
-    float*       d  = g.d.data();
-    float*       u  = g.u.data();
-    float*       v  = g.v.data();
-
-    forEachRow(
-        c.W, c.H,
-        [&](std::size_t i, bool l, bool r, bool t, bool bb) {
-            cell::water(c, fL, fR, fT, fB, d, u, v, i, l, r, t, bb);
-        },
-        [&](std::size_t row, int x0, int x1) {
-#pragma omp simd
-            for (int x = x0; x < x1; ++x)
-                cell::water(c, fL, fR, fT, fB, d, u, v, row + static_cast<std::size_t>(x), true,
-                            true, true, true);
-        });
+    const StepCtx c = ctxFor(g, p);
+    for (int y = 0; y < c.H; ++y)
+        waterRow(c, y);
 }
 
 void erodeDeposit(Grid& g, const Params& p, Field& bNext)
 {
-    cell::ErodeConsts c;
-    c.W           = g.width;
-    c.H           = g.height;
-    c.ks          = std::min(1.0f, p.dissolvingRate * p.dt);
-    c.kd          = std::min(1.0f, p.depositionRate * p.dt);
-    c.minTilt     = p.minTilt;
-    c.capacity    = p.sedimentCapacity;
-    c.invMaxDepth = p.maxErosionDepth > 0.0f ? 1.0f / p.maxErosionDepth : 0.0f;
-    c.rockK       = std::clamp(p.rockErodibility, 0.0f, 1.0f);
-    c.invOneL     = 1.0f / (1.0f * g.cellSize);
-    c.invTwoL     = 1.0f / (2.0f * g.cellSize);
-
-    const int         W = c.W;
-    const int         H = c.H;
-    const std::size_t w = static_cast<std::size_t>(W);
-    const float*      b = g.b.data();
-    const float*      d = g.d.data();
-    const float*      u = g.u.data();
-    const float*      v = g.v.data();
-    float*            s = g.s.data();
-    float*            r = g.r.data();
-    float*            bn = bNext.data();
-
-    // Rub: jednostrana razlika (kao seq), centralna u unutrašnjosti.
-    auto invSpacing = [&](int lo, int hi) {
-        return hi - lo == 2 ? c.invTwoL : (hi > lo ? c.invOneL : 0.0f);
-    };
-    auto edge = [&](int x, int y) {
-        const int   xl   = x > 0 ? x - 1 : x;
-        const int   xr   = x < W - 1 ? x + 1 : x;
-        const int   yu   = y > 0 ? y - 1 : y;
-        const int   yd   = y < H - 1 ? y + 1 : y;
-        const float gx   = (b[g.idx(xr, y)] - b[g.idx(xl, y)]) * invSpacing(xl, xr);
-        const float gy   = (b[g.idx(x, yd)] - b[g.idx(x, yu)]) * invSpacing(yu, yd);
-        cell::erode(c, b, d, u, v, s, r, bn, g.idx(x, y), gx, gy);
-    };
-
-    for (int y = 0; y < H; ++y) {
-        if (y == 0 || y == H - 1 || W < 3) {
-            for (int x = 0; x < W; ++x)
-                edge(x, y);
-            continue;
-        }
-        const std::size_t row  = static_cast<std::size_t>(y) * w;
-        const float       inv2 = c.invTwoL;
-        edge(0, y);
-#pragma omp simd
-        for (int x = 1; x < W - 1; ++x) {
-            const std::size_t i  = row + static_cast<std::size_t>(x);
-            const float       gx = (b[i + 1] - b[i - 1]) * inv2;
-            const float       gy = (b[i + w] - b[i - w]) * inv2;
-            cell::erode(c, b, d, u, v, s, r, bn, i, gx, gy);
-        }
-        edge(W - 1, y);
-    }
-
+    const StepCtx c = ctxFor(g, p, &bNext);
+    for (int y = 0; y < c.H; ++y)
+        erodeRow(c, y, c.s);
     std::swap(g.b, bNext);
 }
 
@@ -215,42 +263,13 @@ void advectSediment(Grid& g, const Params& p, Field& sNext)
     seq::advectSediment(g, p, sNext);
 }
 
-void transportSedimentFlux(Grid& g, const Params& p, Field& sNext, Field& rateField)
+void transportSedimentFlux(Grid& g, const Params& p, Field& sNext, Field& rate)
 {
-    cell::TransportConsts c;
-    c.W        = g.width;
-    c.H        = g.height;
-    c.cellArea = g.cellSize * g.cellSize;
-    c.dt       = p.dt;
-
-    const float*      d    = g.d.data(); // d1: voda prije ažuriranja
-    const float*      s    = g.s.data();
-    const float*      fL   = g.fL.data();
-    const float*      fR   = g.fR.data();
-    const float*      fT   = g.fT.data();
-    const float*      fB   = g.fB.data();
-    float*            rate = rateField.data();
-    float*            sn   = sNext.data();
-    const std::size_t n    = g.cellCount();
-
-    // Prolaz 1: bez susjeda, cijela mreža u jednoj petlji.
-#pragma omp simd
-    for (std::size_t i = 0; i < n; ++i)
-        cell::transportRate(c, d, fL, fR, fT, fB, rate, i);
-
-    // Prolaz 2: gather od 4 susjeda.
-    forEachRow(
-        c.W, c.H,
-        [&](std::size_t i, bool l, bool r, bool t, bool bb) {
-            cell::transportGather(c, s, fL, fR, fT, fB, rate, sn, i, l, r, t, bb);
-        },
-        [&](std::size_t row, int x0, int x1) {
-#pragma omp simd
-            for (int x = x0; x < x1; ++x)
-                cell::transportGather(c, s, fL, fR, fT, fB, rate, sn,
-                                      row + static_cast<std::size_t>(x), true, true, true, true);
-        });
-
+    const StepCtx c = ctxFor(g, p, nullptr, &sNext, &rate);
+    for (int y = 0; y < c.H; ++y)
+        rateRow(c, y);
+    for (int y = 0; y < c.H; ++y)
+        gatherRow(c, y);
     std::swap(g.s, sNext);
 }
 

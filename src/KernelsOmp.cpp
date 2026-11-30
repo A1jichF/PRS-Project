@@ -1,7 +1,9 @@
 #include "erosion/Grid.h"
 #include "erosion/Kernels.h"
 #include "erosion/Params.h"
+#include "erosion/Cpu.h"
 #include "PipeFlux.h"
+#include "RowKernels.h"
 #include "ThermalCell.h"
 
 #include <algorithm>
@@ -422,10 +424,11 @@ struct SourceSpan {
     float r2, add;
 };
 
-} // namespace
-
-void stepFused(Grid& g, const Params& p, std::span<const WaterSource> sources, Field& bNext,
-               Field& sNext, Field& rateField, FusedTimes& times)
+/// Spojeni korak. rowFns == nullptr: prolazi B i C skalarno (kod ispod).
+/// Inače red u B i C obrađuje SIMD funkcija iz rowFns (src/RowKernels.h);
+/// prolazi A i D (izvori, termalna erozija) i raspodjela po nitima su isti.
+void fusedImpl(Grid& g, const Params& p, std::span<const WaterSource> sources, Field& bNext,
+               Field& sNext, Field& rateField, FusedTimes& times, const rows::RowKernels* rowFns)
 {
     using Clock = std::chrono::steady_clock;
     auto msSince = [](Clock::time_point a, Clock::time_point b) {
@@ -501,6 +504,10 @@ void stepFused(Grid& g, const Params& p, std::span<const WaterSource> sources, F
     float*       sn   = sNext.data();
     float*       rate = rateField.data();
 
+    // Za SIMD redove: isti pokazivači i konstante, u jednoj strukturi.
+    const rows::StepCtx ctx =
+        rowFns ? rows::makeStepCtx(g, p, bn, sn, rate) : rows::StepCtx{};
+
     const auto t0 = Clock::now();
     Clock::time_point tA = t0, tB = t0;
 
@@ -536,6 +543,10 @@ void stepFused(Grid& g, const Params& p, std::span<const WaterSource> sources, F
         // ── B: fluks + udio sedimenta ───────────────────────────────────────
 #pragma omp for schedule(runtime)
         for (int y = 0; y < H; ++y) {
+            if (rowFns) {
+                rowFns->fluxRate(ctx, y);
+                continue;
+            }
             for (int x = 0; x < W; ++x) {
                 const std::size_t i = g.idx(x, y);
                 const float       h = b[i] + d[i];
@@ -577,6 +588,10 @@ void stepFused(Grid& g, const Params& p, std::span<const WaterSource> sources, F
         // ── C: transport + voda + erozija + isparavanje ─────────────────────
 #pragma omp for schedule(runtime)
         for (int y = 0; y < H; ++y) {
+            if (rowFns) {
+                rowFns->combined(ctx, y);
+                continue;
+            }
             const int   yu   = y > 0 ? y - 1 : y;
             const int   yd   = y < H - 1 ? y + 1 : y;
             const float invY = invSpacing(yu, yd);
@@ -698,6 +713,30 @@ void stepFused(Grid& g, const Params& p, std::span<const WaterSource> sources, F
     times.flux     += msSince(tA, tB);
     times.combined += msSince(tB, tC);
     times.advect   += msSince(tC, tD);
+}
+
+} // namespace
+
+void stepFused(Grid& g, const Params& p, std::span<const WaterSource> sources, Field& bNext,
+               Field& sNext, Field& rateField, FusedTimes& times)
+{
+    fusedImpl(g, p, sources, bNext, sNext, rateField, times, nullptr);
+}
+
+bool stepFusedSimd(Grid& g, const Params& p, std::span<const WaterSource> sources, Field& bNext,
+                   Field& sNext, Field& rateField, RowSimd kind, FusedTimes& times)
+{
+    const rows::RowKernels* rowFns = nullptr;
+    if (kind == RowSimd::Avx2) {
+#ifdef PRS_HAS_AVX2
+        if (cpu::avx2Available())
+            rowFns = &avx2::rowKernels();
+#endif
+    } else if (cpu::simdKernelsUsable()) {
+        rowFns = &simd::rowKernels();
+    }
+    fusedImpl(g, p, sources, bNext, sNext, rateField, times, rowFns);
+    return rowFns != nullptr;
 }
 
 } // namespace erosion::omp

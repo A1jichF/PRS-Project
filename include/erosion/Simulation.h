@@ -5,6 +5,7 @@
 #include "erosion/Parallel.h"
 #include "erosion/Params.h"
 
+#include <string_view>
 #include <vector>
 
 namespace erosion {
@@ -34,10 +35,29 @@ struct PhaseTimings {
 /// Koja implementacija kernela se koristi u step(). Rezultat je bit-identičan
 /// (tests/test_omp.cpp), razlikuje se samo brzina.
 enum class Backend {
-    Seq,      ///< erosion::seq, jedna nit (referentna verzija, zadano)
-    Omp,      ///< erosion::omp pojedinačni kerneli, svaki svoja paralelna regija
-    OmpFused, ///< erosion::omp::stepFused: jedna regija, 3 prolaza, 2 barijere
+    Seq,          ///< erosion::seq, jedna nit (referentna verzija, zadano)
+    Omp,          ///< erosion::omp pojedinačni kerneli, svaki svoja paralelna regija
+    OmpFused,     ///< erosion::omp::stepFused: jedna regija, 3 prolaza, 2 barijere
+    Simd,         ///< erosion::simd (`#pragma omp simd`), jedna nit
+    Avx2,         ///< erosion::avx2 (ručni AVX2 intrinsics), jedna nit
+    OmpFusedSimd, ///< OmpFused, red obrađuje erosion::simd
+    OmpFusedAvx2, ///< OmpFused, red obrađuje erosion::avx2 (najbrže)
 };
+
+/// "seq", "omp", "omp-fused", "simd", "avx2", "omp-fused-simd", "omp-fused-avx2"
+[[nodiscard]] const char* backendName(Backend b);
+
+/// Obrnuto od backendName; baca std::invalid_argument za nepoznat naziv.
+[[nodiscard]] Backend parseBackend(std::string_view name);
+
+/// Da li backend koristi OpenMP niti (Omp, OmpFused, OmpFusedSimd, OmpFusedAvx2).
+[[nodiscard]] bool backendUsesThreads(Backend b);
+
+/// Backend koji se stvarno izvršava na ovom računaru: SIMD backend bez
+/// potrebne podrške u procesoru pada na najbližu verziju bez nje
+/// (Avx2 -> Simd -> Seq, OmpFusedAvx2 -> OmpFusedSimd -> OmpFused), a OpenMP
+/// backend bez OpenMP-a na jednu nit (rezultat je isti, bit-identičan).
+[[nodiscard]] Backend availableBackend(Backend b);
 
 /// Vodi simulaciju: drži stanje mreže, parametre i izvore vode, i redom
 /// poziva kernele za svaki korak.
@@ -79,13 +99,17 @@ public:
     void                  setBackend(Backend backend) { m_backend = backend; }
     [[nodiscard]] Backend backend() const { return m_backend; }
 
-    /// Broj niti za Backend::Omp; postavlja se na početku svakog koraka
+    /// availableBackend(backend()): ono što step() stvarno izvršava.
+    [[nodiscard]] Backend effectiveBackend() const { return availableBackend(m_backend); }
+
+    /// Broj niti za OpenMP backende; postavlja se na početku svakog koraka
     /// (omp_set_num_threads važi za nit koja poziva step). 0 = zadano
-    /// (OMP_NUM_THREADS ili svi logički procesori). Za Backend::Seq nema uticaja.
+    /// (OMP_NUM_THREADS ili svi logički procesori). Za Seq/Simd/Avx2 nema uticaja.
     void              setThreads(int n) { m_threads = n > 0 ? n : 0; }
     [[nodiscard]] int threads() const { return m_threads; }
 
-    /// Koliko niti step() stvarno koristi: 1 za Seq, inače m_threads ili zadano.
+    /// Koliko niti step() stvarno koristi: 1 za backende bez niti (Seq, Simd,
+    /// Avx2), inače m_threads ili zadano.
     [[nodiscard]] int effectiveThreads() const;
 
     /// Raspodjela redova po nitima za OpenMP backende (zadano static).
