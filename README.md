@@ -140,7 +140,7 @@ Engine ne sadrži naš izvorni kod, nego samo gotov DLL s C interfejsom, kako bi
 
 - **Interfejs:** [include/prs_erosion.h](include/prs_erosion.h) je čisti C (neprozirni `PrsErosion*` handle i `float` nizovi), pa DLL ne zavisi od kompajlera kojim se gradi engine. Wrapper je u [src/ErosionApi.cpp](src/ErosionApi.cpp).
 - **Verzija API-ja 2:** uz simulaciju, DLL izlaže stijenu (`prs_erosion_set_bedrock`, `prs_erosion_set_soil_depth`, `prs_erosion_set_uniform_soil`, `prs_erosion_bedrock`), tvrdoću (`rockErodibility` u parametrima) i scenarij rijeke (`prs_erosion_setup_river`). Program provjerava `prs_erosion_api_version()`, pa stari DLL i novi header ne mogu tiho raditi zajedno.
-- **Niti (OpenMP):** `prs_erosion_set_threads(sim, n)`: 1 = sekvencijalno (zadano), n > 1 = OpenMP s n niti, n ≤ 0 = sve niti; uz to `prs_erosion_get_threads` i `prs_erosion_max_threads`. Koristi se najbrža izmjerena varijanta (spojeni korak, `guided`), a rezultat je bit-identičan. Funkcije su samo dodane, pa verzija API-ja ostaje 2. OpenMP runtime (libgomp) je statički u DLL-u, pa je i dalje dovoljan jedan DLL.
+- **Niti (OpenMP + SIMD):** `prs_erosion_set_threads(sim, n)`: 1 = jedna nit s AVX2, n > 1 = OpenMP s n niti (svaka radi AVX2), n ≤ 0 = sve niti; bez poziva radi sekvencijalna referentna verzija. Uz to `prs_erosion_get_threads` i `prs_erosion_max_threads`. Koristi se najbrža izmjerena varijanta (`avx2`; s nitima `omp-fused-avx2` + `guided`, a od 1024² `omp-pipe-avx2`; vidi [SIMD vektorizacija](#simd-vektorizacija-avx2)); bez AVX2 procesora DLL sam pada na SSE2. Rezultat je uvijek bit-identičan. Funkcije su samo dodane, a značenje parametra se nije promijenilo, pa nova verzija API-ja nije potrebna. OpenMP runtime (libgomp) je statički u DLL-u, pa je i dalje dovoljan jedan DLL.
 - **Sadržaj:** DLL je ista statička biblioteka `erosion` s tankim omotačem. Test `capi_dll_bit_identican_statickoj_biblioteci` provjerava da su rezultati kroz DLL bit-identični. C++ runtime je statički linkovan, pa DLL zavisi samo od sistemskih DLL-ova Windowsa.
 - **Pravljenje paketa za engine** (`include/`, `bin/prs_erosion.dll`, `lib/`):
 
@@ -194,7 +194,7 @@ cd build\test-app
 - `C:\msys64\ucrt64\bin` mora biti na PATH-u, kao za build ovog projekta.
 - U aplikaciji je scena **zadnja u listi** (tipka **6** bez Bistro asseta, inače **7**; tačan broj ispiše se u konzoli: `Press N for Erosion (PRS)`). Kamera se pomjera s WASD i mišem, a **TAB** oslobađa miš za UI. Kontrole simulacije su u lijevom panelu, tab **"Terr"**.
 
-- Slider **Threads** u sekciji *Simulation* bira broj niti simulacije (1 = sekvencijalno, zadano 8, najbrže izmjereno na 256²). U *Stats* se vidi vrijeme koraka (*Sim step*).
+- Slider **Threads** u sekciji *Simulation* bira broj niti simulacije; svaka nit radi AVX2. Zadano 2 niti, najbrže izmjereno na 256² (8 je najbolje na 512²). U *Stats* se vidi vrijeme koraka (*Sim step*).
 - Stijena se podešava u sekciji **Bedrock** istog taba: gdje je stijena (nigdje, ispod jednakog sloja tla, ili prema maski stijene iz generatora enginea), debljina tla i tvrdoća. Dugme **River scenario** prebacuje na dolinu s koritom od stijene.
 - Boje u prikazu dolaze iz stanja simulacije: gola stijena se crta kao stijena (blokovi s pukotinama, lišaj, slojevi na strminama), tanko tlo iznad stijene kao kamenje, erodirano tlo crvenkasto-smeđe, nanosi kao svijetli mulj i pijesak, a mokro tlo tamnije. Voda je osvijetljena (odsjaj sunca, refleksija neba, talasići u smjeru toka), boja zavisi od dubine, a mutna je i smeđa gdje nosi sediment.
 
@@ -250,6 +250,7 @@ Sve petlje koriste `schedule(runtime)`, pa se raspodjela bira pri pokretanju (`-
 
 ```sh
 build/erosion_cli ... --backend seq|omp|omp-fused --threads N --schedule static|dynamic[,N]|guided[,N]
+# (SIMD backendi: simd, avx2, omp-fused-simd, omp-fused-avx2, omp-pipe-simd, omp-pipe-avx2; vidi SIMD sekciju)
 powershell -ExecutionPolicy Bypass -File bench\bench_omp.ps1 -Backends omp,omp-fused -Schedules "static;guided"
 build/micro_limits     # granice mašine: računanje, RAM, cijena regije/barijere
 ```
@@ -293,7 +294,7 @@ Sirovi podaci i sažeci: [omp](bench/results/omp_summary.csv) (prvo mjerenje), [
 2. **Male mreže (256²) ograničava sinhronizacija.** libgomp na Windowsu (MinGW) čeka na barijeri preko OS semafora: barijera košta skoro koliko i cijela regija (8–48 µs, linearno s brojem niti), a `OMP_WAIT_POLICY=active`, `GOMP_SPINCOUNT` i `OMP_PROC_BIND` ne mijenjaju ništa (affinity nije podržan). Na 256² je cijeli korak ~1 ms, pa je ~7 tačaka sinhronizacije u `omp` velik dio vremena. U `omp` verziji kiša i isparavanje traju po ~45 µs, prema 3,5 µs u `seq`: čist overhead. Zato je za `omp-fused` bitan **manji broj barijera**, a ne samo jedna regija (jedna regija s istim barijerama ne bi pomogla).
 3. **Hibridni CPU: plafon je ~6–8×, ne 12×.** E-jezgra su ~2× sporija od P-jezgara, a čip od 15 W ne drži punu frekvenciju na svim jezgrima. Uz `static` raspodjelu brže niti čekaju sporije; `guided`/`dynamic,4` to ublažavaju na mrežama koje staju u keš (256², 4 niti: `static` 1,47×, `guided` 1,92×). Na 1024²/2048² raspodjela ne mijenja ništa, jer ograničava memorija. `dynamic,1` je uglavnom najgori (dodjela red po red).
 4. **Cijena OpenMP-a s 1 niti:** `omp`/`omp-fused` s 1 niti su 0–22 % sporiji od `seq` na 256²–1024² (regije, `schedule(runtime)`, složenija spojena petlja). Spajanje se isplati tek s više niti.
-5. **Najbolje ukupno:** `omp-fused` + `guided` ili `dynamic,4`, s 8–12 niti za male mreže i 4 niti za velike. Tu varijantu koristi i DLL (`prs_erosion_set_threads`).
+5. **Najbolje ukupno (bez SIMD-a):** `omp-fused` + `guided` ili `dynamic,4`, s 8–12 niti za male mreže i 4 niti za velike. DLL je to koristio do SIMD laba; sada koristi istu podjelu, ali sa AVX2 po redu (vidi [SIMD vektorizacija](#simd-vektorizacija-avx2)).
 
 Moguće dalje: vlastita barijera s aktivnim čekanjem (spin) umjesto libgomp-ove (najviše bi pomogla 256²/512²), SIMD unutrašnje petlje, te blokovska (tiled) obrada da se manje čita iz RAM-a na velikim mrežama. (SIMD i protočna obrada kroz cache su urađeni, vidi sljedeću sekciju.)
 
