@@ -52,3 +52,15 @@ Brojke se čitaju iz `bench/results/simd_summary.csv`, `simd_pipe_summary.csv`,
 ```powershell
 python docs\izvor_pdf\make_pdf_simd.py docs\lab4_OpenMP\PRS_SIMD.pdf
 ```
+
+# Izvor za PRS_generator_terena.pdf
+
+Generator terena po oblicima reljefa (slajderi), SIMD + OpenMP. Brojke se čitaju iz
+`bench/results/landform_summary.csv` (`bench/bench_landform.ps1`) i `landform_micro.txt`
+(`build/landform_micro.exe`, AVX2 i SSE2 build). `lf_*.jpg` su predlošci odozgo iz
+`make_landform_figures.py` (PNG konvertovan u JPEG), `shot_lf_*.jpg` screenshotovi renderera.
+
+```powershell
+python docs\izvor_pdf\make_landform_figures.py build\erosion_cli.exe <folder>   # lf_*.png -> JPEG
+python docs\izvor_pdf\make_pdf_landform.py docs\lab5_generator_terena\PRS_generator_terena.pdf
+```

@@ -14,6 +14,7 @@ Pregledi urađenog za tim (folder [docs/](docs/)):
 - [PRS_OpenMP.pdf](docs/lab4_OpenMP/PRS_OpenMP.pdf): OpenMP paralelizacija, mjerenja i zaključci (29. 11. 2026). Ukratko i ovdje, u sekciji [OpenMP paralelizacija](#openmp-paralelizacija).
 - [PRS_popravke_voda_erozija.pdf](docs/lab4_OpenMP/PRS_popravke_voda_erozija.pdf): popravke poslije OpenMP laba: termalna erozija, shaderi, prigušenje talasa, ograničenje brzine, zašto nema potoka između jezera (29. 11. 2026).
 - [PRS_SIMD.pdf](docs/lab4_OpenMP/PRS_SIMD.pdf): SIMD (AVX2) vektorizacija i spajanje s OpenMP nitima, mjerenja, analiza memorije (30. 11. 2026). Ukratko i ovdje, u sekciji [SIMD vektorizacija (AVX2)](#simd-vektorizacija-avx2).
+- [PRS_generator_terena.pdf](docs/lab5_generator_terena/PRS_generator_terena.pdf): generator terena po oblicima reljefa (slajderi za planine, ravnice, doline, uvale), SIMD + OpenMP, mjerenja, renderer (8. 12. 2026). Ukratko i ovdje, u sekciji [Generator terena (slajderi)](#generator-terena-slajderi).
 
 Folder [Izvori/](Izvori/) sadrži naučne radove, linkove i ostale dokumente projekta.
 
@@ -90,6 +91,13 @@ build/erosion_cli --scenario river --steps 10000 --diff-out diff.pgm --no-bedroc
 
 # OpenMP: spojeni korak, 8 niti, guided raspodjela (rezultat isti kao seq)
 build/erosion_cli --size 512 --rain 0.02 --steps 300 --backend omp-fused --threads 8 --schedule guided
+
+# generator terena po oblicima reljefa (slajderi u [0, 1]) umjesto fBm-a
+./build/erosion_cli --size 512 --terrain landform --mountains 0.9 --valleys 0.5 --karst 0.6 --out landform.pgm
+
+# vrijeme generisanja: skalarno, AVX2, AVX2 + 8 niti (najkraće od 5)
+./build/erosion_cli --size 512 --terrain landform --gen-backend seq --gen-repeat 5
+./build/erosion_cli --size 512 --terrain landform --gen-threads 8 --gen-repeat 5
 
 # SIMD: AVX2 na jednoj niti; niti + AVX2; za velike mreže protočno kroz cache
 build/erosion_cli --size 256 --rain 0.02 --steps 1000 --backend avx2
@@ -208,6 +216,7 @@ Detalji (DLL, kontrole, šta se dešava u svakom frameu): [docs/erosion.md u for
 | [include/erosion/Params.h](include/erosion/Params.h) | Parametri simulacije (`dt`, `g`, `A`, `Kc`, `Ks`, `Kd`, `Ke`...). |
 | [include/erosion/Bedrock.h](include/erosion/Bedrock.h) | Zadavanje stijene (isti sloj tla, sloj po ćeliji, do zadane visine, proizvoljna mapa) i statistika tla. |
 | [include/erosion/TerrainGen.h](include/erosion/TerrainGen.h) | Deterministički fBm generator terena. |
+| [include/erosion/Landform.h](include/erosion/Landform.h) | Generator terena po oblicima reljefa (slajderi: planine, ravnice, doline, uvale, hrapavost, veličina, krivudavost); skalarno, SIMD i OpenMP, bit-identično. Matematika ćelije: [src/LandformCell.h](src/LandformCell.h), SIMD red: [src/LandformSimd.cpp](src/LandformSimd.cpp). |
 | [include/erosion/ImageIO.h](include/erosion/ImageIO.h) | Čitanje i pisanje PGM-a (8 i 16 bita). |
 | [include/erosion/Diagnostics.h](include/erosion/Diagnostics.h) | Ukupna masa vode i materijala, min/max, poređenje polja, CFL. |
 | [include/erosion/Kernels.h](include/erosion/Kernels.h) | Kerneli po fazama: `seq::` (referentni, [KernelsSeq.cpp](src/KernelsSeq.cpp)), `omp::` (OpenMP, [KernelsOmp.cpp](src/KernelsOmp.cpp)), `simd::` (`#pragma omp simd`, [KernelsSimd.cpp](src/KernelsSimd.cpp)) i `avx2::` (intrinsics, [KernelsAvx2.cpp](src/KernelsAvx2.cpp)), plus `omp::stepFused` / `omp::stepFusedSimd` (cijeli korak u 3 prolaza, s SIMD redovima, opciono protočno). |
@@ -218,7 +227,7 @@ Detalji (DLL, kontrole, šta se dešava u svakom frameu): [docs/erosion.md u for
 | [include/prs_erosion.h](include/prs_erosion.h) | C interfejs za DLL (`prs_erosion.dll`), koji koristi engine. |
 | [apps/erosion_cli/](apps/erosion_cli/) | Komandna linija: generisanje i učitavanje terena (kasnije i simulacija). |
 | [tests/](tests/) | Testovi bez vanjskih zavisnosti. |
-| [bench/](bench/) | Skripte za mjerenje (`bench_seq.ps1`, `bench_omp.ps1`, `bench_simd.ps1`), izvještaj auto-vektorizacije (`vec_report.ps1`), mikro-test granica mašine (`micro_limits.cpp`) i rezultati (`bench/results/`). |
+| [bench/](bench/) | Skripte za mjerenje (`bench_seq.ps1`, `bench_omp.ps1`, `bench_simd.ps1`, `bench_landform.ps1`), izvještaj auto-vektorizacije (`vec_report.ps1`), mikro-testovi (`micro_limits.cpp`: granice mašine; `landform_micro.cpp`: generator terena po dijelovima ćelije) i rezultati (`bench/results/`). |
 
 Biblioteka `erosion` ne zavisi ni od kakve grafike, pa se kasnije može uključiti u [opengl-forward-renderer](https://github.com/bakir004/opengl-forward-renderer) kao zasebna scena.
 
@@ -336,6 +345,56 @@ Ubrzanje prema `seq` iz iste sesije, medijan 5 pokretanja, punjač, "Best perfor
 DLL (`prs_erosion_set_threads`) bira najbržu varijantu sam: 1 nit = `avx2`, više niti = `omp-fused-avx2` + guided, a od 1024² naviše `omp-pipe-avx2`. Renderer koristi zadano 2 niti (256²).
 
 Apsolutna vremena u ovoj sesiji su ~45 % veća nego u ranijim (seq 256²: 1,49 ms prema 0,97); provjereno je da je seq iz commita prije SIMD-a jednako brz kao sadašnji, pa je to stanje mašine, a ubrzanja (ista sesija) važe.
+
+## Generator terena (slajderi)
+
+Detaljno: [docs/lab5_generator_terena/PRS_generator_terena.pdf](docs/lab5_generator_terena/PRS_generator_terena.pdf). Početni teren se ne uzima iz enginea nego ga pravi naša biblioteka ([Landform.h](include/erosion/Landform.h), [LandformCell.h](src/LandformCell.h)), a izgled se bira slajderima: **planine, ravnice, doline, uvale (krš), hrapavost, veličina oblika, iskrivljenje**. Visina svake ćelije zavisi samo od `(x, y)`, sjemena i slajdera, pa je generator potpuno paralelan (nema susjeda ni barijera) i ne zavisi od rezolucije (isti teren na 256² i 1024², samo gušće uzorkovan).
+
+Slojevi (svaki sloj ima svoj šum i svoje sjeme):
+
+| Sloj | Šum | Slajder |
+|---|---|---|
+| osnova | fBm, 5 oktava | hrapavost (persistence 0,30–0,58) |
+| iskrivljenje koordinata | fBm, 3 oktave | iskrivljenje |
+| planine (grebeni) | ridged multifractal, 5 oktava, maska fBm | planine (udio i visina) |
+| ravnice | maska fBm → visina se vuče prema ravnom nivou (ostaje 12 % reljefa) | ravnice |
+| doline | `|fBm|` blizu nule = korito, dubina raste s visinom | doline (širina i dubina) |
+| uvale | Worley 3×3, ravno dno | uvale |
+
+Visine su apsolutne (bez normalizacije po mapi), pa slajder mijenja samo ono što mu pripada. Rezultat je isti bit po bit za skalarni kod, SIMD i 1–12 niti ([tests/test_landform.cpp](tests/test_landform.cpp)).
+
+### Paralelizacija
+
+- **OpenMP:** `parallel for schedule(dynamic, 2)` po redovima (redovi s planinama i uvalama su skuplji od ravnica).
+- **SIMD:** red je `#pragma omp simd` petlja ([LandformSimd.cpp](src/LandformSimd.cpp)), AVX2 = 8 ćelija po instrukciji, SSE2 = 4; AVX2 se uključuje tek kad ga procesor ima ([Cpu.h](include/erosion/Cpu.h)).
+- GCC petlju u početku nije vektorizovao. Smetali su: `?:` (prepisano u izbor maskom), `0 - ((h >> k) & 1)` (GCC to vraća u `bool`, prepisano u `(int)(h << (31-k)) >> 31`), poređenje u `floor` (zamijenjeno pomakom znaka), te izlazni `float*` koji može pokazivati na strukturu konstanti (lokalna kopija). Bit-identičnost: bez FMA (`-ffp-contract=off`), isti redoslijed operacija, ista `inline` funkcija ćelije u oba prevođenja.
+- **Zamka:** GCC `-O3` je i "skalarnu" referencu sam vektorizovao (SSE2, 4 ćelije), pa je SIMD izgledao samo 2,5× brži. Referenca sada ima `#pragma GCC novector`, i tek tada se vidi pravo ubrzanje (6,3×).
+
+### Rezultati
+
+i7-1355U (2 P + 8 E jezgra, 12 niti), punjač, "Best performance", ostale aplikacije zatvorene. Varijante se izvode naizmjenično, 1 nit je vezana za CPU 0 (P-jezgro); svako pokretanje je najbolje od 5 generisanja, u tabeli je medijan 5 pokretanja ([bench_landform.ps1](bench/bench_landform.ps1), [landform.csv](bench/results/landform.csv), [landform_summary.csv](bench/results/landform_summary.csv)):
+
+| N | `seq` (1 nit) | SIMD (1 nit) | samo OpenMP, 12 niti | SIMD + 12 niti |
+|---|---|---|---|---|
+| 256² | 30,3 ms | 4,69 ms (**6,45×**) | 4,80 ms (6,30×) | **1,11 ms (27,2×)** |
+| 512² | 116,4 ms | 18,7 ms (**6,24×**) | 22,0 ms (5,29×) | **4,71 ms (24,7×)** |
+| 1024² | 463,0 ms | 73,6 ms (**6,29×**) | 86,0 ms (5,38×) | **18,0 ms (25,7×)** |
+| 2048² | 1892,5 ms | 303,5 ms (**6,24×**) | 358,8 ms (5,27×) | **68,8 ms (27,5×)** |
+
+Dijelovi ćelije, ns po ćeliji, 1 nit na CPU 0 ([landform_micro.cpp](bench/landform_micro.cpp), [landform_micro.txt](bench/results/landform_micro.txt)):
+
+| dio | skalarno | AVX2 | ubrzanje | SSE2 | ubrzanje |
+|---|---|---|---|---|---|
+| hash | 2,01 | 0,279 | 7,20× | 0,880 | 2,28× |
+| šum (1 oktava) | 13,7 | 2,26 | 6,09× | 5,26 | 2,72× |
+| uvale (Worley 3×3) | 44,4 | 6,77 | 6,56× | 19,4 | 2,54× |
+| cijela ćelija | 425,8 | 67,2 | 6,34× | 166,8 | 2,64× |
+
+1. **SIMD radi jednako na svim veličinama (6,2–6,5×)**, za razliku od erozije (1,3× na 2048²): generator po ćeliji radi ~400 ns računa i upisuje 4 B, pa RAM nikad nije usko grlo.
+2. **Niti skaliraju umjereno (5,3–6,3× na 12 niti):** 2 P-jezgra su ~2× brža od 8 E-jezgara; efikasnost pada s 0,98 (2 niti) na 0,44–0,53 (12 niti).
+3. **SIMD i niti se množe:** SIMD na 12 niti daje još 4,0–4,4× preko samih niti, ukupno ~25–27×. Generisanje 1024² traje 18 ms, pa renderer može ponovo generisati teren uživo dok se pomjera slajder.
+
+CLI: `erosion_cli --terrain landform --mountains 0.8 --valleys 0.6 --karst 0.3 --gen-threads 0` (vidi [Build i pokretanje](#build-i-pokretanje)), C API: `prs_erosion_generate_terrain` (verzija 4, [prs_erosion.h](include/prs_erosion.h)).
 
 ## Odstupanja od Mei et al. 2007
 
