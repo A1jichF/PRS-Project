@@ -15,6 +15,7 @@ Pregledi urađenog za tim (folder [docs/](docs/)):
 - [PRS_popravke_voda_erozija.pdf](docs/lab4_OpenMP/PRS_popravke_voda_erozija.pdf): popravke poslije OpenMP laba: termalna erozija, shaderi, prigušenje talasa, ograničenje brzine, zašto nema potoka između jezera (29. 11. 2026).
 - [PRS_SIMD.pdf](docs/lab4_OpenMP/PRS_SIMD.pdf): SIMD (AVX2) vektorizacija i spajanje s OpenMP nitima, mjerenja, analiza memorije (30. 11. 2026). Ukratko i ovdje, u sekciji [SIMD vektorizacija (AVX2)](#simd-vektorizacija-avx2).
 - [PRS_generator_terena.pdf](docs/lab5_generator_terena/PRS_generator_terena.pdf): generator terena po oblicima reljefa (slajderi za planine, ravnice, doline, uvale), SIMD + OpenMP, mjerenja, renderer (8. 12. 2026). Ukratko i ovdje, u sekciji [Generator terena (slajderi)](#generator-terena-slajderi).
+- [PRS_teksture_4K.pdf](docs/lab5_generator_terena/PRS_teksture_4K.pdf): 4K foto teksture terena u rendereru (trava, zemlja, stijena, pijesak, snijeg, šljunak) koje raspoređuje simulacija, kompresija, paralelno učitavanje s mjerenjem po broju niti, izgled prije i poslije (8. 12. 2026). Ukratko i ovdje, u sekciji [3D prikaz](#3d-prikaz-u-opengl-forward-renderer).
 
 Folder [Izvori/](Izvori/) sadrži naučne radove, linkove i ostale dokumente projekta.
 
@@ -204,7 +205,8 @@ cd build\test-app
 
 - Slider **Threads** u sekciji *Simulation* bira broj niti simulacije; svaka nit radi AVX2. Zadano 2 niti, najbrže izmjereno na 256² (8 je najbolje na 512²). U *Stats* se vidi vrijeme koraka (*Sim step*).
 - Stijena se podešava u sekciji **Bedrock** istog taba: gdje je stijena (nigdje, ispod jednakog sloja tla, ili prema maski stijene iz generatora enginea), debljina tla i tvrdoća. Dugme **River scenario** prebacuje na dolinu s koritom od stijene.
-- Boje u prikazu dolaze iz stanja simulacije: gola stijena se crta kao stijena (blokovi s pukotinama, lišaj, slojevi na strminama), tanko tlo iznad stijene kao kamenje, erodirano tlo crvenkasto-smeđe, nanosi kao svijetli mulj i pijesak, a mokro tlo tamnije. Voda je osvijetljena (odsjaj sunca, refleksija neba, talasići u smjeru toka), boja zavisi od dubine, a mutna je i smeđa gdje nosi sediment.
+- Boje u prikazu dolaze iz stanja simulacije: gola stijena se crta kao stijena (blokovi s pukotinama, lišaj, slojevi na strminama), tanko tlo iznad stijene kao kamenje, erodirano tlo crvenkasto-smeđe, nanosi kao svijetli mulj i pijesak, a mokro tlo tamnije.
+- **4K teksture** (sekcija **Ground textures**, zadano uključene): šest CC0 foto tekstura s Poly Haven (trava, zemlja, stijena, pijesak, snijeg, šljunak) na mjestima koja bira simulacija (erodirano = zemlja, nanos = pijesak, tanko tlo = šljunak, gola stijena = stijena). Boja svake teksture se uklopi u paletu iznad, a fotografija daje detalj. Pri pokretanju se 18 JPEG-ova (~120 MB) dekodira i kompresuje u BC1/BC5 na 12 niti: 1,8 s umjesto 7,2 s na jednoj niti (4,0×, [mjerenje](bench/results/texture_load.csv)), pa na GPU zauzimaju 320 MB umjesto ~1 GB. Na Intel UHD koštaju oko 6 ms po frejmu izbliza (37 → 29–30 FPS). Detalji: [PRS_teksture_4K.pdf](docs/lab5_generator_terena/PRS_teksture_4K.pdf). Voda je osvijetljena (odsjaj sunca, refleksija neba, talasići u smjeru toka), boja zavisi od dubine, a mutna je i smeđa gdje nosi sediment.
 
 Detalji (DLL, kontrole, šta se dešava u svakom frameu): [docs/erosion.md u forku](https://github.com/KerimSikalo/opengl-forward-renderer/blob/feature/erosion-scene/docs/erosion.md).
 

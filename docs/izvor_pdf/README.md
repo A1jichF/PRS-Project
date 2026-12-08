@@ -64,3 +64,16 @@ Generator terena po oblicima reljefa (slajderi), SIMD + OpenMP. Brojke se čitaj
 python docs\izvor_pdf\make_landform_figures.py build\erosion_cli.exe <folder>   # lf_*.png -> JPEG
 python docs\izvor_pdf\make_pdf_landform.py docs\lab5_generator_terena\PRS_generator_terena.pdf
 ```
+
+# Izvor za PRS_teksture_4K.pdf
+
+4K foto teksture terena u Erosion sceni renderera (isti lab kao generator, zato je PDF u
+`docs/lab5_generator_terena/`). Brojke učitavanja se čitaju iz `bench/results/texture_load.csv`,
+kopije `opengl-forward-renderer/tools/erosion_textures/results/load_bench.csv`
+(`ErosionTextureBench`, vidi PDF, sekcija 7). `tex_<sloj>.jpg` su isječci albedo tekstura iz
+`opengl-forward-renderer/assets/textures/erosion` (gornji lijevi 1024², smanjen na 300 px),
+`tex_*_procedural/textured.jpg` screenshotovi renderera (isti kao `docs/img/erosion_*.jpg` u forku).
+
+```powershell
+python docs\izvor_pdf\make_pdf_textures.py docs\lab5_generator_terena\PRS_teksture_4K.pdf
+```
