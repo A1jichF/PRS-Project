@@ -58,6 +58,8 @@ void printUsage()
         "  --gen-backend B     seq ili simd (zadano simd)\n"
         "  --gen-threads N     niti za generisanje (zadano 1; 0 = sve)\n"
         "  --gen-repeat N      generiši N puta i ispiši najkraće vrijeme (mjerenje)\n"
+        "  --gen-csv file.csv  dopiši red s vremenom generisanja (najkraće i medijan\n"
+        "                      od --gen-repeat); oznaka iz --tag ili gen<seq|simd><N>\n"
         "\n"
         "Početno stanje vode (--scenario):\n"
         "  fbm                 bez vode (zadano), voda dolazi od kiše/izvora\n"
@@ -155,6 +157,7 @@ int main(int argc, char** argv)
     LandformExec  genExec{true, 1};
     bool          useLandform = false;
     int           genRepeat   = 1;
+    std::string   genCsvPath;
     WorldSettings world;
     Params        params;
     std::vector<WaterSource> sources;
@@ -222,6 +225,7 @@ int main(int argc, char** argv)
             }
             else if (arg == "--gen-threads")     { genExec.threads = std::stoi(next()); }
             else if (arg == "--gen-repeat")      { genRepeat = std::max(1, std::stoi(next())); }
+            else if (arg == "--gen-csv")         { genCsvPath = next(); }
             else if (arg == "--freq")            { fbmSettings.baseFreq    = std::stof(next()); }
             else if (arg == "--octaves")         { fbmSettings.octaves     = std::stoi(next()); }
             else if (arg == "--persistence")     { fbmSettings.persistence = std::stof(next()); }
@@ -302,22 +306,52 @@ int main(int argc, char** argv)
             grid.resize(width, height, world.cellSize);
             if (scenario != Scenario::DamBreak && scenario != Scenario::River) {
                 if (useLandform) {
-                    // Najkraće od genRepeat generisanja (ćelije su nezavisne, pa
-                    // je ovo čisto računanje: dobra mjera za SIMD i niti).
-                    double bestMs = std::numeric_limits<double>::max();
+                    // genRepeat generisanja; najkraće i medijan (ćelije su
+                    // nezavisne, pa je ovo čisto računanje: dobra mjera za SIMD i niti).
+                    std::vector<double> genMs;
                     for (int r = 0; r < genRepeat; ++r) {
                         const auto t0 = std::chrono::steady_clock::now();
                         generateLandform(grid.b.data(), grid.width, grid.height, landform,
                                          world.heightScale, genExec);
                         const auto t1 = std::chrono::steady_clock::now();
-                        bestMs = std::min(bestMs, std::chrono::duration<double, std::milli>(t1 - t0).count());
+                        genMs.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
                     }
+                    std::sort(genMs.begin(), genMs.end());
+                    const double bestMs   = genMs.front();
+                    const double medianMs = genMs.size() % 2 ? genMs[genMs.size() / 2]
+                                          : 0.5 * (genMs[genMs.size() / 2 - 1] + genMs[genMs.size() / 2]);
                     const bool simdRuns = genExec.simd && landformSimdUsable();
-                    const int  genThr   = genExec.threads > 0 ? genExec.threads : parallel::defaultThreads();
-                    std::printf("Generisanje:    landform %dx%d, %s, %d niti: %.3f ms (najkraće od %d)\n",
+                    const int  genThr   = genExec.threads == 1 || !parallel::openmpEnabled() ? 1
+                                        : genExec.threads > 0 ? genExec.threads : parallel::defaultThreads();
+                    std::printf("Generisanje:    landform %dx%d, %s, %d niti: %.3f ms (najkraće od %d, medijan %.3f)\n",
                                 grid.width, grid.height,
                                 simdRuns ? std::string(cpu::simdName()).c_str() : "skalarno",
-                                genThr, bestMs, genRepeat);
+                                genThr, bestMs, genRepeat, medianMs);
+                    if (!genCsvPath.empty()) {
+                        bool needHeader = true;
+                        if (std::FILE* probe = std::fopen(genCsvPath.c_str(), "rb")) {
+                            needHeader = std::fgetc(probe) == EOF;
+                            std::fclose(probe);
+                        }
+                        std::FILE* csv = std::fopen(genCsvPath.c_str(), "ab");
+                        if (!csv)
+                            throw std::runtime_error("ne mogu otvoriti " + genCsvPath);
+                        if (needHeader)
+                            std::fputs("tag,width,height,threads,simd,repeats,ms_min,ms_median,mcells_per_s\n", csv);
+                        // genseq / gensimd (1 nit), genseqN / gensimdN (OpenMP s N niti)
+                        std::string tag = csvTag;
+                        if (tag.empty()) {
+                            tag = simdRuns ? "gensimd" : "genseq";
+                            if (genExec.threads != 1)
+                                tag += std::to_string(genThr);
+                        }
+                        const double cells = static_cast<double>(grid.width) * grid.height;
+                        std::fprintf(csv, "%s,%d,%d,%d,%s,%d,%.6f,%.6f,%.3f\n", tag.c_str(),
+                                     grid.width, grid.height, genThr,
+                                     simdRuns ? std::string(cpu::simdName()).c_str() : "none",
+                                     genRepeat, bestMs, medianMs, cells / (bestMs * 1e3));
+                        std::fclose(csv);
+                    }
                 } else {
                     generateFbmTerrain(grid, fbmSettings, world.heightScale);
                 }

@@ -168,6 +168,16 @@ if(PRS_BUILD_APPS)
             target_compile_options(micro_limits PRIVATE -fno-math-errno)
         endif()
     endif()
+
+    # Generator terena: skalarno prema SIMD po dijelovima ćelije (LandformCell.h),
+    # s istim zastavicama kao LandformSimd.cpp.
+    if(NOT MSVC)
+        add_executable(landform_micro bench/landform_micro.cpp)
+        target_compile_options(landform_micro PRIVATE -fno-math-errno ${PRS_SIMD_FLAGS})
+        if(PRS_ENABLE_AVX2 AND CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64|amd64")
+            target_compile_options(landform_micro PRIVATE -mavx2 -ffp-contract=off)
+        endif()
+    endif()
 endif()
 
 # ── Testovi ─────────────────────────────────────────────────────────────────

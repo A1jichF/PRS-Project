@@ -63,6 +63,14 @@ void rowScalar(float* out, int y, int width, const landform::Consts& cref)
 
     const float v  = static_cast<float>(y) * c.coordScale;
     const float hs = c.heightScale;
+    // Referenca mora ostati skalarna: matematika ćelije je bez grananja (zbog
+    // SIMD-a), pa bi GCC -O3 ovu petlju sam vektorizovao sa SSE2 (4 ćelije), i
+    // "skalarno" mjerenje bi zapravo bilo SSE2 (izmjereno: 2,3x brže).
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 14
+#pragma GCC novector
+#elif defined(__clang__)
+#pragma clang loop vectorize(disable)
+#endif
     for (int x = 0; x < width; ++x)
         out[x] = landform::lfCell(static_cast<float>(x) * c.coordScale, v, c) * hs;
 }

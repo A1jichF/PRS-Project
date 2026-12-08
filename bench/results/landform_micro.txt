@@ -1,0 +1,15 @@
+# bench/landform_micro.cpp, 8. 12. 2026, i7-1355U, punjač, Best performance, CPU 0 (P-jezgro)
+## AVX2 (build/landform_micro.exe: -mavx2 -ffp-contract=off -fopenmp-simd -fno-trapping-math)
+Vrijeme po celiji, najbolje od 7 (1 nit; vezati za CPU 0):
+  dio      skalarno       SIMD  ubrzanje
+  hash        2.010      0.279     7.20x
+  noise      13.736      2.255     6.09x
+  karst      44.420      6.769     6.56x
+  cell      425.826     67.159     6.34x
+## SSE2 (isti fajl bez -mavx2: omp simd petlja s 4 float-a)
+Vrijeme po celiji, najbolje od 7 (1 nit; vezati za CPU 0):
+  dio      skalarno       SIMD  ubrzanje
+  hash        2.008      0.880     2.28x
+  noise      14.299      5.260     2.72x
+  karst      49.362     19.398     2.54x
+  cell      439.828    166.771     2.64x
