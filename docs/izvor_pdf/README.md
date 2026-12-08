@@ -77,3 +77,14 @@ kopije `opengl-forward-renderer/tools/erosion_textures/results/load_bench.csv`
 ```powershell
 python docs\izvor_pdf\make_pdf_textures.py docs\lab5_generator_terena\PRS_teksture_4K.pdf
 ```
+
+# Izvor za PRS_posmatrac.pdf
+
+Posmatrač („čikica“) u Erosion sceni renderera (isti lab kao generator i teksture). Nema mjerenja,
+samo opis. `obs_figure.jpg` i `obs_view.jpg` su iste slike kao `docs/img/erosion_observer_*.jpg`
+u forku, `obs_preview.jpg` isječak screenshota s nišanom i plavim pregledom, `obs_ui.jpg` sekcija
+*Observer* iz UI-ja.
+
+```powershell
+python docs\izvor_pdf\make_pdf_observer.py docs\lab5_generator_terena\PRS_posmatrac.pdf
+```
