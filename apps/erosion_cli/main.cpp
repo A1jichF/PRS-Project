@@ -6,6 +6,7 @@
 #include "erosion/Diagnostics.h"
 #include "erosion/Grid.h"
 #include "erosion/ImageIO.h"
+#include "erosion/Landform.h"
 #include "erosion/Parallel.h"
 #include "erosion/Params.h"
 #include "erosion/Scenarios.h"
@@ -37,13 +38,26 @@ void printUsage()
         "  --height H          visina mreže (nadjačava --size)\n"
         "  --cell-size C       razmak ćelija (zadano 2)\n"
         "  --height-scale H    maksimalna visina terena (zadano 80)\n"
-        "  --seed S            seed generatora (zadano 42)\n"
+        "  --seed S            seed generatora (zadano 42; i za --terrain landform)\n"
         "  --freq F            osnovna frekvencija šuma (zadano 4)\n"
         "  --octaves O         broj oktava fBm (zadano 6)\n"
         "  --persistence P     (zadano 0.5)\n"
         "  --lacunarity L      (zadano 2.0)\n"
         "  --exponent E        h = h^E nakon normalizacije (zadano 1.0)\n"
         "  --input file.pgm    učitaj teren iz PGM-a umjesto generisanja\n"
+        "\n"
+        "Oblici reljefa (--terrain landform; svi u [0, 1], 0 = sloj isključen):\n"
+        "  --terrain T         fbm (zadano, opcije iznad) ili landform\n"
+        "  --mountains M       planine (zadano 0.5)\n"
+        "  --plains P          ravnice (zadano 0.3)\n"
+        "  --valleys V         doline (zadano 0.4)\n"
+        "  --karst K           kraške uvale (zadano 0)\n"
+        "  --roughness R       hrapavost (zadano 0.5)\n"
+        "  --feature-size S    veličina oblika: 0 sitno, 1 krupno (zadano 0.5)\n"
+        "  --warp W            krivudavost oblika (zadano 0.5)\n"
+        "  --gen-backend B     seq ili simd (zadano simd)\n"
+        "  --gen-threads N     niti za generisanje (zadano 1; 0 = sve)\n"
+        "  --gen-repeat N      generiši N puta i ispiši najkraće vrijeme (mjerenje)\n"
         "\n"
         "Početno stanje vode (--scenario):\n"
         "  fbm                 bez vode (zadano), voda dolazi od kiše/izvora\n"
@@ -137,6 +151,10 @@ int main(int argc, char** argv)
     int           width  = 256;
     int           height = 256;
     FbmSettings   fbmSettings;
+    LandformSettings landform;
+    LandformExec  genExec{true, 1};
+    bool          useLandform = false;
+    int           genRepeat   = 1;
     WorldSettings world;
     Params        params;
     std::vector<WaterSource> sources;
@@ -182,7 +200,28 @@ int main(int argc, char** argv)
             else if (arg == "--height")          { height = std::stoi(next()); }
             else if (arg == "--cell-size")       { world.cellSize    = std::stof(next()); }
             else if (arg == "--height-scale")    { world.heightScale = std::stof(next()); }
-            else if (arg == "--seed")            { fbmSettings.seed = static_cast<uint32_t>(std::stoul(next())); }
+            else if (arg == "--seed")            { fbmSettings.seed = landform.seed = static_cast<uint32_t>(std::stoul(next())); }
+            else if (arg == "--terrain") {
+                const std::string_view t = next();
+                if (t == "fbm")           useLandform = false;
+                else if (t == "landform") useLandform = true;
+                else throw std::invalid_argument("nepoznat teren: " + std::string(t) + " (fbm ili landform)");
+            }
+            else if (arg == "--mountains")       { landform.mountains   = std::stof(next()); }
+            else if (arg == "--plains")          { landform.plains      = std::stof(next()); }
+            else if (arg == "--valleys")         { landform.valleys     = std::stof(next()); }
+            else if (arg == "--karst")           { landform.karst       = std::stof(next()); }
+            else if (arg == "--roughness")       { landform.roughness   = std::stof(next()); }
+            else if (arg == "--feature-size")    { landform.featureSize = std::stof(next()); }
+            else if (arg == "--warp")            { landform.warp        = std::stof(next()); }
+            else if (arg == "--gen-backend") {
+                const std::string_view b = next();
+                if (b == "seq")       genExec.simd = false;
+                else if (b == "simd") genExec.simd = true;
+                else throw std::invalid_argument("nepoznat --gen-backend: " + std::string(b) + " (seq ili simd)");
+            }
+            else if (arg == "--gen-threads")     { genExec.threads = std::stoi(next()); }
+            else if (arg == "--gen-repeat")      { genRepeat = std::max(1, std::stoi(next())); }
             else if (arg == "--freq")            { fbmSettings.baseFreq    = std::stof(next()); }
             else if (arg == "--octaves")         { fbmSettings.octaves     = std::stoi(next()); }
             else if (arg == "--persistence")     { fbmSettings.persistence = std::stof(next()); }
@@ -261,8 +300,28 @@ int main(int argc, char** argv)
             setTerrainFromNormalized(grid, hm.values.data(), world.heightScale);
         } else {
             grid.resize(width, height, world.cellSize);
-            if (scenario != Scenario::DamBreak && scenario != Scenario::River)
-                generateFbmTerrain(grid, fbmSettings, world.heightScale);
+            if (scenario != Scenario::DamBreak && scenario != Scenario::River) {
+                if (useLandform) {
+                    // Najkraće od genRepeat generisanja (ćelije su nezavisne, pa
+                    // je ovo čisto računanje: dobra mjera za SIMD i niti).
+                    double bestMs = std::numeric_limits<double>::max();
+                    for (int r = 0; r < genRepeat; ++r) {
+                        const auto t0 = std::chrono::steady_clock::now();
+                        generateLandform(grid.b.data(), grid.width, grid.height, landform,
+                                         world.heightScale, genExec);
+                        const auto t1 = std::chrono::steady_clock::now();
+                        bestMs = std::min(bestMs, std::chrono::duration<double, std::milli>(t1 - t0).count());
+                    }
+                    const bool simdRuns = genExec.simd && landformSimdUsable();
+                    const int  genThr   = genExec.threads > 0 ? genExec.threads : parallel::defaultThreads();
+                    std::printf("Generisanje:    landform %dx%d, %s, %d niti: %.3f ms (najkraće od %d)\n",
+                                grid.width, grid.height,
+                                simdRuns ? std::string(cpu::simdName()).c_str() : "skalarno",
+                                genThr, bestMs, genRepeat);
+                } else {
+                    generateFbmTerrain(grid, fbmSettings, world.heightScale);
+                }
+            }
         }
 
         switch (scenario) {

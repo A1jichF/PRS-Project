@@ -35,6 +35,8 @@ add_library(erosion STATIC
     src/Parallel.cpp
     src/Cpu.cpp
     src/KernelsSimd.cpp
+    src/Landform.cpp
+    src/LandformSimd.cpp
 )
 target_include_directories(erosion PUBLIC include)
 target_compile_features(erosion PUBLIC cxx_std_20)
@@ -80,7 +82,7 @@ endif()
 #     nijednu vrijednost (nije -ffast-math: bez preraspoređivanja, NaN/inf/-0
 #     ostaju), samo kaže da FP izuzeci ne prekidaju program (a ne prekidaju).
 option(PRS_ENABLE_AVX2 "Build AVX2 kernels (runtime check, fallback to scalar)" ON)
-set(PRS_SIMD_SOURCES src/KernelsSimd.cpp)
+set(PRS_SIMD_SOURCES src/KernelsSimd.cpp src/LandformSimd.cpp)
 set(PRS_AVX2_SOURCES ${PRS_SIMD_SOURCES} src/KernelsAvx2.cpp) # KernelsAvx2 samo uz AVX2
 set(PRS_SIMD_FLAGS "")
 if(NOT MSVC)
@@ -180,7 +182,8 @@ if(PRS_BUILD_TESTS)
                                  tests/test_parallel.cpp
                                  tests/test_omp.cpp
                                  tests/test_thermal.cpp
-                                 tests/test_simd.cpp)
+                                 tests/test_simd.cpp
+                                 tests/test_landform.cpp)
     target_link_libraries(erosion_tests PRIVATE erosion)
     if(PRS_BUILD_DLL)
         # C API testovi idu kroz pravi DLL (ne kroz statičku biblioteku).
