@@ -10,6 +10,7 @@
 #include "erosion/Bedrock.h"
 #include "erosion/Diagnostics.h"
 #include "erosion/Grid.h"
+#include "erosion/Landform.h"
 #include "erosion/Parallel.h"
 #include "erosion/Params.h"
 #include "erosion/Scenarios.h"
@@ -369,6 +370,60 @@ int prs_erosion_get_threads(const PrsErosion* sim)
 }
 
 int prs_erosion_max_threads(void) { return erosion::parallel::defaultThreads(); }
+
+void prs_erosion_default_terrain_settings(PrsTerrainSettings* out)
+{
+    if (!out)
+        return;
+    const erosion::LandformSettings d;
+    out->seed        = d.seed;
+    out->featureSize = d.featureSize;
+    out->mountains   = d.mountains;
+    out->plains      = d.plains;
+    out->valleys     = d.valleys;
+    out->karst       = d.karst;
+    out->roughness   = d.roughness;
+    out->warp        = d.warp;
+    out->heightScale = 80.0f; // kao heightScale renderera i erosion::WorldSettings
+}
+
+int prs_erosion_generate_terrain(const PrsTerrainSettings* settings, int width, int height,
+                                 int threads, float* out)
+{
+    clearError();
+    if (!out || width < 1 || height < 1) {
+        setError("prs_erosion_generate_terrain: out == NULL ili mreža manja od 1 x 1");
+        return 0;
+    }
+    PrsTerrainSettings s;
+    if (settings)
+        s = *settings;
+    else
+        prs_erosion_default_terrain_settings(&s);
+    if (!std::isfinite(s.heightScale) || s.heightScale <= 0.0f) {
+        setError("prs_erosion_generate_terrain: heightScale mora biti > 0");
+        return 0;
+    }
+    erosion::LandformSettings ls;
+    ls.seed        = s.seed;
+    ls.featureSize = s.featureSize;
+    ls.mountains   = s.mountains;
+    ls.plains      = s.plains;
+    ls.valleys     = s.valleys;
+    ls.karst       = s.karst;
+    ls.roughness   = s.roughness;
+    ls.warp        = s.warp;
+    try {
+        erosion::generateLandform(out, width, height, ls, s.heightScale,
+                                  erosion::LandformExec{true, threads});
+        return 1;
+    } catch (const std::exception& e) {
+        setError(std::string("prs_erosion_generate_terrain: ") + e.what());
+    } catch (...) {
+        setError("prs_erosion_generate_terrain: nepoznata greška");
+    }
+    return 0;
+}
 
 void prs_erosion_step(PrsErosion* sim, int steps)
 {

@@ -10,6 +10,7 @@
 #include "erosion/Bedrock.h"
 #include "erosion/Diagnostics.h"
 #include "erosion/Grid.h"
+#include "erosion/Landform.h"
 #include "erosion/Params.h"
 #include "erosion/Scenarios.h"
 #include "erosion/Simulation.h"
@@ -465,4 +466,55 @@ TEST(capi_niti_postavka_i_reset)
     CHECK(prs_erosion_set_threads(sim, 1) == 1);
     CHECK(prs_erosion_get_threads(sim) == 1);
     prs_erosion_destroy(sim);
+}
+
+TEST(capi_generator_terena_bit_identican_statickoj_biblioteci)
+{
+    PrsTerrainSettings c;
+    std::memset(&c, 0xFF, sizeof c);
+    prs_erosion_default_terrain_settings(&c);
+    const LandformSettings d;
+    CHECK(c.seed == d.seed);
+    CHECK(c.mountains == d.mountains && c.plains == d.plains && c.valleys == d.valleys);
+    CHECK(c.karst == d.karst && c.roughness == d.roughness);
+    CHECK(c.featureSize == d.featureSize && c.warp == d.warp);
+    CHECK(c.heightScale == 80.0f);
+
+    c.seed = 99;
+    c.karst = 0.7f;
+    c.mountains = 0.9f;
+    LandformSettings s = d;
+    s.seed = 99;
+    s.karst = 0.7f;
+    s.mountains = 0.9f;
+    const int w = 77, h = 50;
+    std::vector<float> ref(static_cast<std::size_t>(w) * h);
+    generateLandform(ref.data(), w, h, s, 80.0f, LandformExec{false, 1});
+    for (int threads : {1, 3, 0}) {
+        std::vector<float> out(ref.size(), -1.0f);
+        CHECK(prs_erosion_generate_terrain(&c, w, h, threads, out.data()) == 1);
+        CHECK(std::memcmp(out.data(), ref.data(), ref.size() * sizeof(float)) == 0);
+    }
+
+    // NULL postavke = zadane.
+    std::vector<float> a(ref.size()), b(ref.size());
+    prs_erosion_default_terrain_settings(&c);
+    CHECK(prs_erosion_generate_terrain(nullptr, w, h, 1, a.data()) == 1);
+    CHECK(prs_erosion_generate_terrain(&c, w, h, 1, b.data()) == 1);
+    CHECK(a == b);
+}
+
+TEST(capi_generator_terena_greske)
+{
+    float x = 0.0f;
+    CHECK(prs_erosion_generate_terrain(nullptr, 4, 4, 1, nullptr) == 0);
+    CHECK(std::strlen(prs_erosion_last_error()) > 0);
+    CHECK(prs_erosion_generate_terrain(nullptr, 0, 4, 1, &x) == 0);
+    PrsTerrainSettings c;
+    prs_erosion_default_terrain_settings(&c);
+    c.heightScale = 0.0f;
+    CHECK(prs_erosion_generate_terrain(&c, 1, 1, 1, &x) == 0);
+    c.heightScale = 80.0f;
+    CHECK(prs_erosion_generate_terrain(&c, 1, 1, 1, &x) == 1);
+    CHECK(std::strlen(prs_erosion_last_error()) == 0);
 }
