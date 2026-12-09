@@ -88,3 +88,13 @@ u forku, `obs_preview.jpg` isječak screenshota s nišanom i plavim pregledom, `
 ```powershell
 python docs\izvor_pdf\make_pdf_observer.py docs\lab5_generator_terena\PRS_posmatrac.pdf
 ```
+
+# Izvor za PRS_kisa_cetkicom.pdf
+
+Kiša ispod miša (četkica): C API verzija 5 i upotreba u Erosion sceni (isti lab). Nema
+mjerenja; testovi su u `tests/test_capi.cpp` (`capi_kisa_cetkicom_*`). `rain_brush.jpg` je ista
+slika kao `docs/img/erosion_rain_brush.jpg` u forku, `rain_ui.jpg` sekcija *Rain brush* iz UI-ja.
+
+```powershell
+python docs\izvor_pdf\make_pdf_rain.py docs\lab5_generator_terena\PRS_kisa_cetkicom.pdf
+```
