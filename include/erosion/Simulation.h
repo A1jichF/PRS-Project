@@ -90,6 +90,18 @@ public:
     void clearSources() { m_sources.clear(); }
     [[nodiscard]] const std::vector<WaterSource>& sources() const { return m_sources; }
 
+    /// Kiša četkicom: jedan izvor uz trajne izvore, koji program pomjera ili
+    /// gasi u svakom frejmu (npr. kiša ispod miša u rendereru). Radi kao
+    /// izvor (isti kerneli); rate <= 0 ili radius <= 0 je gasi.
+    void setRainBrush(const WaterSource& brush)
+    {
+        m_brush    = brush;
+        m_hasBrush = brush.rate > 0.0f && brush.radius > 0.0f;
+    }
+    void clearRainBrush() { m_hasBrush = false; }
+    [[nodiscard]] bool hasRainBrush() const { return m_hasBrush; }
+    [[nodiscard]] const WaterSource& rainBrush() const { return m_brush; }
+
     [[nodiscard]] Grid&                     grid() { return m_grid; }
     [[nodiscard]] const Grid&               grid() const { return m_grid; }
     [[nodiscard]] Params&                   params() { return m_params; }
@@ -129,6 +141,9 @@ private:
     Field                    m_sScratch;    ///< Drugi bafer sedimenta (transport)
     Field                    m_rateScratch; ///< Udio po jedinici fluksa (transportSedimentFlux)
     std::vector<WaterSource> m_sources;
+    WaterSource              m_brush;
+    bool                     m_hasBrush = false;
+    std::vector<WaterSource> m_stepSources; ///< m_sources + četkica, za step()
     PhaseTimings             m_timings;
     long                     m_stepCount = 0;
     double                   m_time      = 0.0; ///< Simulirano vrijeme [s]

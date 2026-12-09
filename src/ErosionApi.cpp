@@ -270,6 +270,30 @@ void prs_erosion_clear_sources(PrsErosion* sim)
         sim->sim->clearSources();
 }
 
+int prs_erosion_set_rain_brush(PrsErosion* sim, float x, float y, float radius, float rate)
+{
+    clearError();
+    if (!sim) {
+        setError("NULL handle");
+        return 0;
+    }
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(radius) || !std::isfinite(rate)) {
+        setError("neispravna kiša četkicom");
+        return 0;
+    }
+    if (rate <= 0.0f || radius <= 0.0f) {
+        sim->sim->clearRainBrush();
+        return 1;
+    }
+    // Centar van mreže je dozvoljen (krug može zahvatiti rub), ali ograničen
+    // da zaokruživanje na int ne preliva.
+    const float lim = 1.0e6f;
+    sim->sim->setRainBrush(erosion::WaterSource{static_cast<int>(std::lround(std::clamp(x, -lim, lim))),
+                                                static_cast<int>(std::lround(std::clamp(y, -lim, lim))),
+                                                radius, rate});
+    return 1;
+}
+
 int prs_erosion_set_bedrock(PrsErosion* sim, const float* heights)
 {
     clearError();

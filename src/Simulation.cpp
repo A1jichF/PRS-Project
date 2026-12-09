@@ -4,6 +4,7 @@
 #include "erosion/Parallel.h"
 
 #include <chrono>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -157,6 +158,14 @@ void Simulation::allocateScratch()
 
 void Simulation::step()
 {
+    // Izvori za ovaj korak: trajni + četkica (ako je uključena).
+    std::span<const WaterSource> sources = m_sources;
+    if (m_hasBrush) {
+        m_stepSources.assign(m_sources.begin(), m_sources.end());
+        m_stepSources.push_back(m_brush);
+        sources = m_stepSources;
+    }
+
     // Ako je neko promijenio dimenzije mreže preko grid(), uskladi bafere.
     if (m_bScratch.size() != m_grid.cellCount())
         allocateScratch();
@@ -181,9 +190,9 @@ void Simulation::step()
         omp::FusedTimes ft;
         const bool avx = backend == Backend::OmpFusedAvx2 || backend == Backend::OmpPipeAvx2;
         if (backend == Backend::OmpFused)
-            omp::stepFused(m_grid, m_params, m_sources, m_bScratch, m_sScratch, m_rateScratch, ft);
+            omp::stepFused(m_grid, m_params, sources, m_bScratch, m_sScratch, m_rateScratch, ft);
         else
-            (void)omp::stepFusedSimd(m_grid, m_params, m_sources, m_bScratch, m_sScratch,
+            (void)omp::stepFusedSimd(m_grid, m_params, sources, m_bScratch, m_sScratch,
                                      m_rateScratch, avx ? omp::RowSimd::Avx2 : omp::RowSimd::OmpSimd,
                                      ft, pipe);
         // Faze su spojene, pa se ne mogu mjeriti odvojeno (vidi PhaseTimings).
@@ -200,7 +209,7 @@ void Simulation::step()
     const KernelSet& k = kernelsFor(backend);
 
     const auto t0 = Clock::now();
-    k.addWater(m_grid, m_params, m_sources);
+    k.addWater(m_grid, m_params, sources);
     const auto t1 = Clock::now();
     k.computeFlux(m_grid, m_params);
     const auto t2 = Clock::now();

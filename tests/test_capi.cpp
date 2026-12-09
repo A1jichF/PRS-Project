@@ -518,3 +518,91 @@ TEST(capi_generator_terena_greske)
     CHECK(prs_erosion_generate_terrain(&c, 1, 1, 1, &x) == 1);
     CHECK(std::strlen(prs_erosion_last_error()) == 0);
 }
+
+namespace {
+
+/// Ravan teren bez kiše, isparavanja i erozije: voda se samo dodaje i teče.
+PrsErosion* flatWaterOnly(int n)
+{
+    PrsErosionParams p;
+    prs_erosion_default_params(&p);
+    p.rainRate        = 0.0f;
+    p.evaporationRate = 0.0f;
+    p.erosionEnabled  = 0;
+    return prs_erosion_create(n, n, 1.0f, nullptr, &p);
+}
+
+double totalWater(const PrsErosion* sim)
+{
+    const float* d = prs_erosion_water(sim);
+    const int    n = prs_erosion_width(sim) * prs_erosion_height(sim);
+    double       s = 0.0;
+    for (int i = 0; i < n; ++i)
+        s += d[i];
+    return s;
+}
+
+} // namespace
+
+TEST(capi_kisa_cetkicom_dodaje_vodu_samo_u_krugu)
+{
+    PrsErosion* sim = flatWaterOnly(32);
+    CHECK(sim != nullptr);
+    if (!sim)
+        return;
+    PrsErosionParams p;
+    prs_erosion_get_params(sim, &p);
+
+    // Krug poluprečnika 3 oko (10, 12): 29 ćelija.
+    CHECK(prs_erosion_set_rain_brush(sim, 10.2f, 11.8f, 3.0f, 2.0f) == 1);
+    prs_erosion_step(sim, 1);
+    const double expected = 29.0 * p.dt * 2.0;
+    CHECK(std::abs(totalWater(sim) - expected) < 1e-5 * expected);
+    const float* d = prs_erosion_water(sim);
+    CHECK(d[0] == 0.0f);              // daleko od kruga nema vode
+    CHECK(d[31 * 32 + 31] == 0.0f);
+    CHECK(d[12 * 32 + 10] > 0.0f);
+
+    // Ugašena četkica: više se ne dodaje (bez isparavanja ukupno ostaje isto).
+    CHECK(prs_erosion_set_rain_brush(sim, 10.0f, 12.0f, 3.0f, 0.0f) == 1);
+    prs_erosion_step(sim, 5);
+    CHECK(std::abs(totalWater(sim) - expected) < 1e-5 * expected);
+
+    // Greške.
+    CHECK(prs_erosion_set_rain_brush(nullptr, 1.0f, 1.0f, 1.0f, 1.0f) == 0);
+    CHECK(prs_erosion_set_rain_brush(sim, NAN, 1.0f, 1.0f, 1.0f) == 0);
+    CHECK(prs_erosion_set_rain_brush(sim, 1.0f, 1.0f, INFINITY, 1.0f) == 0);
+    prs_erosion_destroy(sim);
+}
+
+TEST(capi_kisa_cetkicom_isto_kao_izvor_ne_brise_izvore_reset_je_gasi)
+{
+    for (const int threads : {1, 4}) {
+        PrsErosion* a = flatWaterOnly(48); // izvor + četkica
+        PrsErosion* b = flatWaterOnly(48); // dva izvora
+        PrsErosion* c = flatWaterOnly(48); // samo izvor
+        CHECK(a && b && c);
+        if (!a || !b || !c)
+            return;
+        for (PrsErosion* s : {a, b, c})
+            prs_erosion_set_threads(s, threads);
+
+        prs_erosion_add_source(a, 10, 12, 3.0f, 2.0f);
+        prs_erosion_set_rain_brush(a, 30.0f, 25.0f, 5.0f, 1.0f);
+        prs_erosion_add_source(b, 10, 12, 3.0f, 2.0f);
+        prs_erosion_add_source(b, 30, 25, 5.0f, 1.0f);
+        prs_erosion_step(a, 20);
+        prs_erosion_step(b, 20);
+        const int n = 48 * 48;
+        CHECK(std::memcmp(prs_erosion_water(a), prs_erosion_water(b), n * sizeof(float)) == 0);
+
+        // reset gasi četkicu, izvor ostaje.
+        CHECK(prs_erosion_reset(a, nullptr) == 1);
+        prs_erosion_add_source(c, 10, 12, 3.0f, 2.0f);
+        prs_erosion_step(a, 20);
+        prs_erosion_step(c, 20);
+        CHECK(std::memcmp(prs_erosion_water(a), prs_erosion_water(c), n * sizeof(float)) == 0);
+        for (PrsErosion* s : {a, b, c})
+            prs_erosion_destroy(s);
+    }
+}
