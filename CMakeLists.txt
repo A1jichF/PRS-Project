@@ -23,22 +23,22 @@ endif()
 
 # ── Biblioteka simulacije (bez ikakve zavisnosti od grafike) ────────────────
 add_library(erosion STATIC
-    src/Grid.cpp
-    src/Bedrock.cpp
-    src/TerrainGen.cpp
-    src/ImageIO.cpp
-    src/Diagnostics.cpp
-    src/KernelsSeq.cpp
-    src/KernelsOmp.cpp
-    src/Scenarios.cpp
-    src/Simulation.cpp
-    src/Parallel.cpp
-    src/Cpu.cpp
-    src/KernelsSimd.cpp
-    src/Landform.cpp
-    src/LandformSimd.cpp
+    p1.src/Grid.cpp
+    p1.src/Bedrock.cpp
+    p1.src/TerrainGen.cpp
+    p1.src/ImageIO.cpp
+    p1.src/Diagnostics.cpp
+    p1.src/KernelsSeq.cpp
+    p1.src/KernelsOmp.cpp
+    p1.src/Scenarios.cpp
+    p1.src/Simulation.cpp
+    p1.src/Parallel.cpp
+    p1.src/Cpu.cpp
+    p1.src/KernelsSimd.cpp
+    p1.src/Landform.cpp
+    p1.src/LandformSimd.cpp
 )
-target_include_directories(erosion PUBLIC include)
+target_include_directories(erosion PUBLIC p1.include)
 target_compile_features(erosion PUBLIC cxx_std_20)
 
 # ── OpenMP ──────────────────────────────────────────────────────────────────
@@ -82,15 +82,15 @@ endif()
 #     nijednu vrijednost (nije -ffast-math: bez preraspoređivanja, NaN/inf/-0
 #     ostaju), samo kaže da FP izuzeci ne prekidaju program (a ne prekidaju).
 option(PRS_ENABLE_AVX2 "Build AVX2 kernels (runtime check, fallback to scalar)" ON)
-set(PRS_SIMD_SOURCES src/KernelsSimd.cpp src/LandformSimd.cpp)
-set(PRS_AVX2_SOURCES ${PRS_SIMD_SOURCES} src/KernelsAvx2.cpp) # KernelsAvx2 samo uz AVX2
+set(PRS_SIMD_SOURCES p1.src/KernelsSimd.cpp p1.src/LandformSimd.cpp)
+set(PRS_AVX2_SOURCES ${PRS_SIMD_SOURCES} p1.src/KernelsAvx2.cpp) # KernelsAvx2 samo uz AVX2
 set(PRS_SIMD_FLAGS "")
 if(NOT MSVC)
     set(PRS_SIMD_FLAGS "-fopenmp-simd;-fno-trapping-math")
     set_source_files_properties(${PRS_SIMD_SOURCES} PROPERTIES COMPILE_OPTIONS "${PRS_SIMD_FLAGS}")
 endif()
 if(PRS_ENABLE_AVX2 AND NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64|amd64")
-    target_sources(erosion PRIVATE src/KernelsAvx2.cpp)
+    target_sources(erosion PRIVATE p1.src/KernelsAvx2.cpp)
     set_source_files_properties(${PRS_AVX2_SOURCES} PROPERTIES
         COMPILE_OPTIONS "${PRS_SIMD_FLAGS};-mavx2;-ffp-contract=off")
     target_compile_definitions(erosion PUBLIC PRS_HAS_AVX2=1)
@@ -105,13 +105,13 @@ else()
     target_compile_options(erosion PRIVATE -Wall -Wextra -Wpedantic)
     # std::sqrt bez postavljanja errno: inače GCC iza instrukcije sqrtss provjerava
     # negativan argument i poziva sqrtf da postavi errno. VTune je to pokazao kao
-    # posebnu funkciju s 80 % pogrešno predviđenih grananja (docs/lab2_stijena_DLL_VTune/VTune_sekvencijalna.md).
+    # posebnu funkciju s 80 % pogrešno predviđenih grananja (p1.docs/lab2_stijena_DLL_VTune/VTune_sekvencijalna.md).
     # Rezultat je isti (sqrtss je tačno zaokružen po IEEE 754); errno ne koristimo.
     # Isto omogućava vektorizaciju petlji sa sqrt.
     target_compile_options(erosion PRIVATE -fno-math-errno)
 endif()
 
-# ── DLL s C interfejsom (include/prs_erosion.h) ─────────────────────────────
+# ── DLL s C interfejsom (p1.include/prs_erosion.h) ─────────────────────────────
 # Ovo je ono što koristi renderer: jedan prs_erosion.dll + jedan header, bez
 # naših izvornih fajlova u njihovom repozitoriju. Unutra je ista statička
 # biblioteka `erosion`, pa su rezultati bit-identični (test_capi.cpp).
@@ -119,9 +119,9 @@ endif()
 # pa DLL ne zavisi od libstdc++-6.dll i sl.
 option(PRS_BUILD_DLL "Build prs_erosion.dll (C API)" ON)
 if(PRS_BUILD_DLL)
-    add_library(prs_erosion SHARED src/ErosionApi.cpp)
+    add_library(prs_erosion SHARED p1.src/ErosionApi.cpp)
     target_link_libraries(prs_erosion PRIVATE erosion)
-    target_include_directories(prs_erosion PUBLIC include)
+    target_include_directories(prs_erosion PUBLIC p1.include)
     target_compile_definitions(prs_erosion PRIVATE PRS_EROSION_BUILDING_DLL)
     # prs_erosion.dll umjesto libprs_erosion.dll
     set_target_properties(prs_erosion PROPERTIES
@@ -148,7 +148,7 @@ if(PRS_BUILD_DLL)
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
-    install(FILES include/prs_erosion.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    install(FILES p1.include/prs_erosion.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
     if(MINGW)
         install(FILES "${CMAKE_CURRENT_BINARY_DIR}/prs_erosion.def"
             DESTINATION ${CMAKE_INSTALL_LIBDIR})
@@ -157,12 +157,12 @@ endif()
 
 # ── Programi ────────────────────────────────────────────────────────────────
 if(PRS_BUILD_APPS)
-    add_executable(erosion_cli apps/erosion_cli/main.cpp)
+    add_executable(erosion_cli p1.apps/erosion_cli/main.cpp)
     target_link_libraries(erosion_cli PRIVATE erosion)
 
     # Granice mašine za OpenMP (računanje, RAM, cijena regije/barijere).
     if(PRS_ENABLE_OPENMP)
-        add_executable(micro_limits bench/micro_limits.cpp)
+        add_executable(micro_limits p1.bench/micro_limits.cpp)
         target_link_libraries(micro_limits PRIVATE erosion) # samo zbog -fopenmp / libgomp
         if(NOT MSVC)
             target_compile_options(micro_limits PRIVATE -fno-math-errno)
@@ -172,7 +172,7 @@ if(PRS_BUILD_APPS)
     # Generator terena: skalarno prema SIMD po dijelovima ćelije (LandformCell.h),
     # s istim zastavicama kao LandformSimd.cpp.
     if(NOT MSVC)
-        add_executable(landform_micro bench/landform_micro.cpp)
+        add_executable(landform_micro p1.bench/landform_micro.cpp)
         target_compile_options(landform_micro PRIVATE -fno-math-errno ${PRS_SIMD_FLAGS})
         if(PRS_ENABLE_AVX2 AND CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64|amd64")
             target_compile_options(landform_micro PRIVATE -mavx2 -ffp-contract=off)
@@ -183,21 +183,21 @@ endif()
 # ── Testovi ─────────────────────────────────────────────────────────────────
 if(PRS_BUILD_TESTS)
     enable_testing()
-    add_executable(erosion_tests tests/test_main.cpp tests/test_step1.cpp tests/test_step2_water.cpp tests/test_step4_erosion.cpp
-                                 tests/test_step5_transport.cpp
-                                 tests/test_step6_evaporation.cpp
-                                 tests/test_golden.cpp
-                                 tests/test_bedrock.cpp
-                                 tests/test_river.cpp
-                                 tests/test_parallel.cpp
-                                 tests/test_omp.cpp
-                                 tests/test_thermal.cpp
-                                 tests/test_simd.cpp
-                                 tests/test_landform.cpp)
+    add_executable(erosion_tests p1.tests/test_main.cpp p1.tests/test_step1.cpp p1.tests/test_step2_water.cpp p1.tests/test_step4_erosion.cpp
+                                 p1.tests/test_step5_transport.cpp
+                                 p1.tests/test_step6_evaporation.cpp
+                                 p1.tests/test_golden.cpp
+                                 p1.tests/test_bedrock.cpp
+                                 p1.tests/test_river.cpp
+                                 p1.tests/test_parallel.cpp
+                                 p1.tests/test_omp.cpp
+                                 p1.tests/test_thermal.cpp
+                                 p1.tests/test_simd.cpp
+                                 p1.tests/test_landform.cpp)
     target_link_libraries(erosion_tests PRIVATE erosion)
     if(PRS_BUILD_DLL)
         # C API testovi idu kroz pravi DLL (ne kroz statičku biblioteku).
-        target_sources(erosion_tests PRIVATE tests/test_capi.cpp)
+        target_sources(erosion_tests PRIVATE p1.tests/test_capi.cpp)
         target_link_libraries(erosion_tests PRIVATE prs_erosion)
     endif()
     add_test(NAME erosion_tests COMMAND erosion_tests)

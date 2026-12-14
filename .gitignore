@@ -7,11 +7,11 @@ compile_commands.json
 
 # Izlazi simulacije
 *.pgm
-!Izvori/**/*.pgm
+!p1.docs/Izvori/**/*.pgm
 
-# VTune: build za profilisanje i sirovi rezultati (izvještaji u vtune/reports se šalju)
+# VTune: build za profilisanje i sirovi rezultati (izvještaji u p1.vtune/reports se šalju)
 build-vtune*/
-vtune/results/
-vtune/reports/**/collect_log.txt
-vtune/reports/**/hw_events.csv
-vtune/reports/**/top_down.csv
+p1.vtune/results/
+p1.vtune/reports/**/collect_log.txt
+p1.vtune/reports/**/hw_events.csv
+p1.vtune/reports/**/top_down.csv
