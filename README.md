@@ -2,7 +2,7 @@
 
 Projekat iz predmeta **Paralelni računarski sistemi**, tema **P11: Shallow-water and Terrain Erosion**.
 
-Cilj je implementirati simulaciju hidrauličke erozije terena zasnovanu na jednačinama plitke vode (shallow-water equations), i to po **virtual pipe** modelu (Mei et al. 2007). Simulacija radi na 2D mreži visina (heightmap). Prvo pravimo sekvencijalnu verziju, a zatim je paralelizujemo na CPU-u pomoću OpenMP-a i SIMD-a (AVX2).
+Cilj je implementirati simulaciju hidrauličke erozije terena zasnovanu na jednačinama plitke vode (shallow-water equations), i to po **virtual pipe** modelu (Mei et al. 2007). Simulacija radi na 2D mreži visina (heightmap). Prvo pravimo sekvencijalnu verziju, a zatim je paralelizujemo na CPU-u pomoću OpenMP-a i SIMD-a (AVX2) (prvi dio, folderi `p1.*`). U drugom dijelu (folderi `p2.*`) ista simulacija radi na grafičkoj kartici, vidi [Drugi dio: GPU](#drugi-dio-gpu-opengl-compute-shaderi).
 
 ## Dokumentacija
 
@@ -401,6 +401,49 @@ Dijelovi ćelije, ns po ćeliji, 1 nit na CPU 0 ([landform_micro.cpp](p1.bench/l
 3. **SIMD i niti se množe:** SIMD na 12 niti daje još 4,0–4,4× preko samih niti, ukupno ~25–27×. Generisanje 1024² traje 18 ms, pa renderer može ponovo generisati teren uživo dok se pomjera slajder.
 
 CLI: `erosion_cli --terrain landform --mountains 0.8 --valleys 0.6 --karst 0.3 --gen-threads 0` (vidi [Build i pokretanje](#build-i-pokretanje)), C API: `prs_erosion_generate_terrain` (verzija 4, [prs_erosion.h](p1.include/prs_erosion.h)).
+
+## Drugi dio: GPU (OpenGL compute shaderi)
+
+Ista simulacija na grafičkoj kartici, da se mogu simulirati mnogo veći tereni (do 12288² = 151 milion ćelija na kartici s 12 GB). Folderi s prefiksom `p2.` (prvi dio je u `p1.`).
+
+**Zašto OpenGL compute, a ne CUDA:** radi i na Intel UHD (laptop na kojem se razvija i testira) i na NVIDIA/AMD karticama, gradi se postojećim alatima (MSYS2 GCC, bez CUDA Toolkit-a i MSVC-a), a renderer već koristi OpenGL, pa simulacija i crtanje mogu dijeliti iste bafere na kartici (bez kopiranja preko procesora).
+
+| Fajl | Šta |
+|---|---|
+| [p2.include/erosion_gpu/GpuSimulation.h](p2.include/erosion_gpu/GpuSimulation.h), [p2.src/GpuSimulation.cpp](p2.src/GpuSimulation.cpp) | `erosion::gpu::GpuSimulation`: isti interfejs kao `Simulation` (izvori, kiša četkicom, stijena, preuzimanje stanja), radi u trenutnom OpenGL kontekstu |
+| [p2.src/GpuShaders.h](p2.src/GpuShaders.h) | Compute shaderi (GLSL 4.30), ugrađeni u program kao tekst |
+| [p2.src/GlFunctions.h](p2.src/GlFunctions.h), [p2.src/GlContext.cpp](p2.src/GlContext.cpp) | OpenGL funkcije i skriveni kontekst preko WGL-a, bez vanjskih biblioteka |
+| [p2.tests/test_gpu.cpp](p2.tests/test_gpu.cpp) | GPU prema CPU (seq), čuvanje vode i materijala, rubni slučajevi |
+| [p2.apps/gpu_bench/main.cpp](p2.apps/gpu_bench/main.cpp) | Mjerenje na velikim mrežama, poređenje s CPU-om, provjera, test opterećenja, slike erodiranog terena |
+| [p2.bench/](p2.bench/) | Paket za test na drugom računaru ([napravi_paket.ps1](p2.bench/napravi_paket.ps1), [paket_kolega/](p2.bench/paket_kolega/)) |
+
+**Jedan korak = 2 dispatch-a** (+2 uz termalnu eroziju), svaka nit je jedna ćelija, grupa 32 × 8 niti:
+
+1. kiša/izvori + fluks + udio sedimenta po jedinici fluksa (kiša se računa u letu i za susjede, pa ne treba poseban prolaz ni bafer),
+2. transport sedimenta + voda + brzina + erozija/depozicija + isparavanje (sve što od susjeda čita samo fluks, udio i teren, koji se u ovom prolazu ne mijenjaju; kao prolaz C u `omp::stepFused`),
+3. i 4. termalna erozija (dva prolaza, kao na CPU).
+
+Između prolaza je `glMemoryBarrier`. Nema atomika ni redukcija: svaka nit piše samo svoju ćeliju. Teren i sediment imaju po dva bafera (ping-pong), a voda se piše na mjestu, jer drugi prolaz čita samo vodu svoje ćelije. Ukupno je 13 float polja, **52 B po ćeliji** na kartici (8192² = 3,3 GB, 12288² = 7,5 GB). Minimalni promet s memorijom kartice je ~128 B po ćeliji i koraku (svako polje pročitano/upisano jednom), pa je i na GPU-u usko grlo memorija, kao na CPU za velike mreže.
+
+**Ispravnost.** GPU rezultat nije bit-identičan CPU-u (shader kompajler smije koristiti FMA, drugačiji `sqrt`/dijeljenje), pa testovi porede s tolerancijom: na 512², 300 koraka, sve uključeno, 99,9 % ćelija se razlikuje relativno manje od 3·10⁻⁵, a ukupan materijal za 6·10⁻¹¹. Provjereno je da testovi i `gpu_bench --validate` padaju na namjerno ubačenim greškama u shaderu (pogrešan susjed, znak, transport, 1 % drugačiji ugao talusa u samo jednom prolazu termalne erozije). 7 GPU testova (`erosion_gpu_tests`) bez GPU-a se preskaču.
+
+**Prvo mjerenje (Intel UHD na laptopu, i7-1355U, 100 koraka, režim Balanced):**
+
+| Mreža | GPU ms/korak | CPU ms/korak (`omp-pipe-avx2`, 12 niti) | Ubrzanje |
+|---|---|---|---|
+| 512² | 0,76 | 2,86 | 3,8× |
+| 1024² | 6,7 | 13,6 | 2,0× |
+| 2048² | 29,9 | 37,1 | 1,2× |
+| 4096² | 129 | 142 | 1,1× |
+| 8192² | 542 | | |
+
+Intel UHD nema svoju memoriju: dijeli RAM s procesorom (~17–20 GB/s izmjereno), pa je od 1024² ograničen istim RAM-om kao i CPU verzija. Mreža 512² (13 MB) još stane u keš i tu je 3,8× brži. Prava mjerenja su na **RTX 4070** (504 GB/s vlastite memorije, 12 GB): paket se pravi s `powershell -ExecutionPolicy Bypass -File p2.bench/napravi_paket.ps1` (`p2.bench/dist/PRS_GPU_test.zip`, ~0,5 MB). Na drugom računaru se pokrene dvoklikom na `pokreni.bat`, pa vrati zip s rezultatima. Paket radi 4 stvari: provjeru prema CPU-u, mjerenje 1024²–12288² (CPU do 8192²), 2 minute punog opterećenja na 8192² uz praćenje temperature i takta (`nvidia-smi`), i eroziju terena 8192² s BMP slikama. Uputstvo je u [p2.bench/paket_kolega/UPUTSTVO.txt](p2.bench/paket_kolega/UPUTSTVO.txt).
+
+```sh
+gpu_bench --validate --no-bench                         # GPU prema CPU, izlaz 1 ako se razlikuju
+gpu_bench --sizes 1024,2048,4096,8192 --cpu --csv r.csv # mjerenje i ubrzanje
+gpu_bench --no-bench --erode 3000 --erode-size 2048     # teren_2048.bmp, erozija_2048.bmp
+```
 
 ## Odstupanja od Mei et al. 2007
 

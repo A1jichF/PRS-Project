@@ -15,3 +15,4 @@ p1.vtune/results/
 p1.vtune/reports/**/collect_log.txt
 p1.vtune/reports/**/hw_events.csv
 p1.vtune/reports/**/top_down.csv
+p2.bench/dist/

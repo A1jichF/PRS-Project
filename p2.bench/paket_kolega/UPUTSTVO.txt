@@ -1,0 +1,53 @@
+﻿PRS erozija na GPU - test na velikim terenima
+=============================================
+
+Ovo je GPU verzija naše simulacije erozije (OpenGL compute shaderi).
+Treba je izmjeriti na računaru s RTX 4070, na terenima do 12288 x 12288
+ćelija (151 milion ćelija, oko 7,5 GB na grafičkoj).
+
+Šta treba
+---------
+- Windows 10 ili 11 i noviji NVIDIA drajver. Ništa se ne instalira.
+- Oko 10 minuta i oko 2 GB slobodnog RAM-a i diska.
+- Laptop: uključen punjač.
+
+Kako pokrenuti
+--------------
+1. Raspakuj cijeli zip u jedan folder (npr. na Desktop).
+   Ako Windows kaže "Windows protected your PC", klikni "More info",
+   pa "Run anyway". Program nije potpisan, ali ništa ne instalira.
+2. Zatvori igre i druge zahtjevne programe.
+3. Dvoklik na pokreni.bat i sačekaj da napiše "Gotovo!".
+   Grafička radi punom snagom nekoliko minuta, pa se ventilatori čuju.
+4. Pošalji fajl rezultati_<ime računara>_<datum>.zip koji se pojavi u
+   istom folderu.
+
+Šta test radi (4 koraka)
+------------------------
+1. Provjera: ista simulacija na procesoru i na grafičkoj (512 x 512,
+   300 koraka). Rezultati moraju biti isti do greške zaokruživanja.
+   Treba pisati "OK" u svakom redu.
+2. Mjerenje: mreže 1024² do 12288² na grafičkoj i 1024² do 8192² na
+   procesoru. Izlaz su vrijeme po koraku i ubrzanje GPU prema CPU.
+3. Opterećenje: 2 minute bez prekida na 8192². Svakih 10 s ispisuje
+   brzinu, pa se vidi da li kartica usporava kad se zagrije.
+4. Erozija ogromnog terena 8192 x 8192 (5000 koraka) i dvije slike:
+   teren_8192.bmp (reljef i voda) i erozija_8192.bmp (crveno je
+   odneseno, plavo nataloženo).
+
+Šta je u rezultatima
+--------------------
+  log.txt          sve što je program ispisao
+  mjerenja.csv     tabela mjerenja (za grafike u izvještaju)
+  sistem.txt       procesor, RAM, grafička, drajver, napajanje
+  nvidia_smi.csv   temperatura, takt, potrošnja i memorija grafičke
+                   svake 2 sekunde dok je test radio
+  teren_8192.bmp, erozija_8192.bmp
+
+Ako nešto ne radi
+-----------------
+Pošalji log.txt i sistem.txt (ili screenshot prozora).
+Pojedinačni koraci se mogu pokrenuti i ručno, npr.:
+  gpu_bench.exe --validate --no-bench
+  gpu_bench.exe --sizes 1024,2048 --cpu
+  gpu_bench.exe --help

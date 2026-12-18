@@ -155,6 +155,44 @@ if(PRS_BUILD_DLL)
     endif()
 endif()
 
+# ── Drugi dio: GPU verzija simulacije (OpenGL 4.3 compute shaderi) ─────────
+# Bez vanjskih biblioteka: kontekst preko WGL, funkcije preko wglGetProcAddress
+# (p2.src/GlFunctions.*), zaglavlja GL/glcorearb.h i GL/wglext.h iz MSYS2.
+# Linkuje se samo sa sistemskim opengl32/gdi32/user32, pa gpu_bench.exe radi na
+# svakom Windows računaru s drajverom grafičke (bez ikakvih DLL-ova uz njega).
+option(PRS_BUILD_GPU "Build the GPU (OpenGL compute) version, p2.*" ON)
+if(PRS_BUILD_GPU AND WIN32)
+    add_library(erosion_gpu STATIC
+        p2.src/GlFunctions.cpp
+        p2.src/GlContext.cpp
+        p2.src/GpuSimulation.cpp
+    )
+    target_include_directories(erosion_gpu PUBLIC p2.include PRIVATE p2.src p1.src)
+    target_link_libraries(erosion_gpu PUBLIC erosion opengl32 gdi32 user32)
+    if(MSVC)
+        target_compile_options(erosion_gpu PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(erosion_gpu PRIVATE -Wall -Wextra -Wpedantic -fno-math-errno)
+    endif()
+
+    if(PRS_BUILD_APPS)
+        add_executable(gpu_bench p2.apps/gpu_bench/main.cpp)
+        target_link_libraries(gpu_bench PRIVATE erosion_gpu)
+        if(NOT MSVC)
+            target_compile_options(gpu_bench PRIVATE -Wall -Wextra -Wpedantic)
+        endif()
+    endif()
+
+    if(PRS_BUILD_TESTS)
+        enable_testing()
+        add_executable(erosion_gpu_tests p1.tests/test_main.cpp p2.tests/test_gpu.cpp)
+        target_include_directories(erosion_gpu_tests PRIVATE p1.tests)
+        target_link_libraries(erosion_gpu_tests PRIVATE erosion_gpu)
+        add_test(NAME erosion_gpu_tests COMMAND erosion_gpu_tests)
+    endif()
+    message(STATUS "GPU (OpenGL compute): uključen")
+endif()
+
 # ── Programi ────────────────────────────────────────────────────────────────
 if(PRS_BUILD_APPS)
     add_executable(erosion_cli p1.apps/erosion_cli/main.cpp)
