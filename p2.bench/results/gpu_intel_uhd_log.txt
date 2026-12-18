@@ -1,0 +1,26 @@
+
+gpu_bench, 2026-12-18 19:02, računar DESKTOP-HTA6DQM
+GPU:  Intel(R) UHD Graphics (4.3.0 - Build 32.0.101.7088)
+      najveći bafer 1024 MB (memoriju kartice drajver ne javlja)
+CPU:  13th Gen Intel(R) Core(TM) i7-1355U, 12 logičkih procesora, AVX2
+Sim:  kiša 0.01, termalna erozija da, dt 0.02, ćelija 2.0, 52 B po ćeliji na kartici
+
+== Provjera: GPU prema CPU (seq), 512 x 512, 300 koraka, sve uključeno ==
+  polje                      99,9 % ćelija (tol.)     najveća (tol.)
+  teren b                    1.11e-07 (1e-05)   1.63e-05 (1e-03)  OK
+  promjena terena b - b0     3.97e-06 (1e-04)   5.81e-04 (1e-02)  OK
+  voda d                     2.81e-05 (3e-04)   1.34e-03 (2e-02)  OK
+  sediment s                 1.16e-05 (1e-04)   8.39e-04 (2e-02)  OK
+  stijena r                  0.00e+00 (1e-05)   0.00e+00 (1e-04)  OK
+  materijal b + s: CPU 74946676.4, GPU 74946676.4 (razlika 5.8e-11 relativno)
+  => GPU daje isti rezultat kao CPU (do zaokruživanja float-a)
+
+== Mjerenje: 100 koraka po mreži (+10 zagrijavanje), uz CPU ==
+   mreža     ćelija   GPU ms/korak  Mćelija/s  ~GB/s   fluks  ostalo  termal   MB na GPU   CPU ms/korak  ubrzanje
+    256²      65536        0.095        692     89   0.022   0.035   0.037           3         1.30     13.8x
+    512²     262144        0.484        542     69   0.158   0.270   0.156          13         4.91     10.2x
+   1024²    1048576        6.614        159     20   2.559   3.640   1.180          52         9.98      1.5x
+   2048²    4194304       31.741        132     17  10.480  14.291   6.060         208        39.01      1.2x
+   4096²   16777216      142.118        118     15  53.553  74.845  28.192         832       208.56      1.5x
+   8192²   67108864      626.168        107     14  206.821  308.315  105.126        3328       590.33      0.9x
+  (CPU: omp-pipe-avx2 ili najbliži dostupan, sve niti)

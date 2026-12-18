@@ -19,6 +19,10 @@ Pregledi urađenog za tim (folder [p1.docs/](p1.docs/)):
 - [PRS_posmatrac.pdf](p1.docs/lab5_generator_terena/PRS_posmatrac.pdf): posmatrač („čikica“) na terenu i pogled iz njegovih očiju kao Google Street View, postavljanje klikom, praćenje erozije (8. 12. 2026). Ukratko i ovdje, u sekciji [3D prikaz](#3d-prikaz-u-opengl-forward-renderer).
 - [PRS_kisa_cetkicom.pdf](p1.docs/lab5_generator_terena/PRS_kisa_cetkicom.pdf): kiša ispod miša (četkica), nova funkcija C API-ja (verzija 5), testovi, upotreba u sceni (9. 12. 2026). Ukratko i ovdje, u sekcijama [DLL za engine](#dll-za-engine-prs_erosiondll) i [3D prikaz](#3d-prikaz-u-opengl-forward-renderer).
 
+Drugi dio (folder [p2.docs/](p2.docs/)):
+
+- [PRS_GPU.pdf](p2.docs/lab6_GPU/PRS_GPU.pdf): GPU verzija simulacije (OpenGL compute shaderi), ispravnost prema CPU-u, mjerenja na Intel UHD, paket za test na RTX 4070 (18. 12. 2026). Ukratko i ovdje, u sekciji [Drugi dio: GPU](#drugi-dio-gpu-opengl-compute-shaderi).
+
 Folder [p1.docs/Izvori/](p1.docs/Izvori/) sadrži naučne radove, linkove i ostale dokumente projekta.
 
 - **[Pregled metoda erozije/](p1.docs/Izvori/Pregled%20metoda%20erozije/)**: pregled oblasti i drugih pristupa simulaciji erozije, da bismo opravdali zašto ih ne biramo.
@@ -427,17 +431,18 @@ Između prolaza je `glMemoryBarrier`. Nema atomika ni redukcija: svaka nit piše
 
 **Ispravnost.** GPU rezultat nije bit-identičan CPU-u (shader kompajler smije koristiti FMA, drugačiji `sqrt`/dijeljenje), pa testovi porede s tolerancijom: na 512², 300 koraka, sve uključeno, 99,9 % ćelija se razlikuje relativno manje od 3·10⁻⁵, a ukupan materijal za 6·10⁻¹¹. Provjereno je da testovi i `gpu_bench --validate` padaju na namjerno ubačenim greškama u shaderu (pogrešan susjed, znak, transport, 1 % drugačiji ugao talusa u samo jednom prolazu termalne erozije). 7 GPU testova (`erosion_gpu_tests`) bez GPU-a se preskaču.
 
-**Prvo mjerenje (Intel UHD na laptopu, i7-1355U, 100 koraka, režim Balanced):**
+**Mjerenje na laptopu** (Intel UHD, i7-1355U, režim Balanced, 100 koraka; [CSV](p2.bench/results/gpu_intel_uhd.csv), [ispis](p2.bench/results/gpu_intel_uhd_log.txt)):
 
 | Mreža | GPU ms/korak | CPU ms/korak (`omp-pipe-avx2`, 12 niti) | Ubrzanje |
 |---|---|---|---|
-| 512² | 0,76 | 2,86 | 3,8× |
-| 1024² | 6,7 | 13,6 | 2,0× |
-| 2048² | 29,9 | 37,1 | 1,2× |
-| 4096² | 129 | 142 | 1,1× |
-| 8192² | 542 | | |
+| 256² | 0,095 | 1,30 | 13,8× |
+| 512² | 0,48 | 4,91 | 10,2× |
+| 1024² | 6,6 | 10,0 | 1,5× |
+| 2048² | 31,7 | 39,0 | 1,2× |
+| 4096² | 142 | 209 | 1,5× |
+| 8192² | 626 | 590 | 0,9× |
 
-Intel UHD nema svoju memoriju: dijeli RAM s procesorom (~17–20 GB/s izmjereno), pa je od 1024² ograničen istim RAM-om kao i CPU verzija. Mreža 512² (13 MB) još stane u keš i tu je 3,8× brži. Prava mjerenja su na **RTX 4070** (504 GB/s vlastite memorije, 12 GB): paket se pravi s `powershell -ExecutionPolicy Bypass -File p2.bench/napravi_paket.ps1` (`p2.bench/dist/PRS_GPU_test.zip`, ~0,5 MB). Na drugom računaru se pokrene dvoklikom na `pokreni.bat`, pa vrati zip s rezultatima. Paket radi 4 stvari: provjeru prema CPU-u, mjerenje 1024²–12288² (CPU do 8192²), 2 minute punog opterećenja na 8192² uz praćenje temperature i takta (`nvidia-smi`), i eroziju terena 8192² s BMP slikama. Uputstvo je u [p2.bench/paket_kolega/UPUTSTVO.txt](p2.bench/paket_kolega/UPUTSTVO.txt).
+Intel UHD nema svoju memoriju: dijeli RAM s procesorom (~14–20 GB/s izmjereno), pa je od 1024² ograničen istim RAM-om kao i CPU verzija (na 8192² je čak malo sporiji, jer protočna CPU verzija čita manje). Mreže 256² i 512² (3 i 13 MB) stanu u keš i tu je 10–14× brži. Prava mjerenja su na **RTX 4070** (504 GB/s vlastite memorije, 12 GB): paket se pravi s `powershell -ExecutionPolicy Bypass -File p2.bench/napravi_paket.ps1` (`p2.bench/dist/PRS_GPU_test.zip`, ~0,5 MB). Na drugom računaru se pokrene dvoklikom na `pokreni.bat`, pa vrati zip s rezultatima. Paket radi 4 stvari: provjeru prema CPU-u, mjerenje 1024²–12288² (CPU do 8192²), 2 minute punog opterećenja na 8192² uz praćenje temperature i takta (`nvidia-smi`), i eroziju terena 8192² s BMP slikama. Uputstvo je u [p2.bench/paket_kolega/UPUTSTVO.txt](p2.bench/paket_kolega/UPUTSTVO.txt).
 
 ```sh
 gpu_bench --validate --no-bench                         # GPU prema CPU, izlaz 1 ako se razlikuju
